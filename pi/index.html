@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Argamasa TV</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2080%2080%22%3E%3Cpath%20d=%22M22%206%2040%2022%2060%204%22%20fill=%22none%22%20stroke=%22%23ffd23f%22%20stroke-width=%225%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22/%3E%3Crect%20x=%224%22%20y=%2220%22%20width=%2272%22%20height=%2254%22%20rx=%2214%22%20fill=%22%23ffd23f%22/%3E%3Crect%20x=%2212%22%20y=%2228%22%20width=%2246%22%20height=%2238%22%20rx=%229%22%20fill=%22%2314151c%22/%3E%3Cpath%20d=%22M28%2037v20l18-10z%22%20fill=%22%23ff5d73%22/%3E%3Ccircle%20cx=%2267%22%20cy=%2237%22%20r=%224%22%20fill=%22%2314151c%22/%3E%3Ccircle%20cx=%2267%22%20cy=%2252%22%20r=%224%22%20fill=%22%2314151c%22/%3E%3C/svg%3E">
 <style>
   :root { color-scheme: dark; --fondo: #0b0c11; --panel: #14151c; --alto: #20222d; --texto: #f4f4f7; --suave: #a9adbd; --amarillo: #ffd23f;
           --ancho: 272px; --rail: 76px; --curva: cubic-bezier(.16, 1, .3, 1); }
@@ -32,43 +33,12 @@
   .texto small { color: var(--suave); font-variant-numeric: tabular-nums; }
   .plegado .texto { opacity: 0; transform: translateX(-10px); }
   .plegado .logo svg { clip-path: inset(0 125px 0 0); }
-  .plegado .tabs, .plegado #series { display: none; }
-  nav.plegado #canales { display: block; }
   #menu { flex: none; width: auto; margin: 8px 10px 12px; color: var(--suave); white-space: nowrap; }
   #menu svg { flex: none; width: 44px; height: 32px; padding: 4px 10px; }
   .plegado #menu svg { transform: scaleX(-1); }
   .plegado #menu span { opacity: 0; }
   .plegado #canales { scrollbar-width: none; }
   #aviso { padding: 8px 6px; color: var(--suave); }
-
-  .tabs { flex: none; display: flex; gap: 6px; margin: 0 10px 6px; padding: 4px; border-radius: 999px; background: var(--fondo); }
-  .tabs button { flex: 1; min-height: 40px; border-radius: 999px; color: var(--suave); font-weight: 600; transition: background-color .2s, color .2s; }
-  .tabs button[aria-pressed="true"] { background: var(--amarillo); color: #111; }
-  .tabs button:not([aria-pressed="true"]):hover { background: var(--alto); color: var(--texto); }
-  #series { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 10px; scrollbar-width: thin; scrollbar-color: #3b3f55 transparent; }
-  nav:not(.vista-series) #series, nav.vista-series #canales { display: none; }
-  .serie { margin-bottom: 6px; border-radius: 14px; background: var(--fondo); }
-  .serie > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 40px 1fr 16px; gap: 2px 12px; align-items: center; padding: 8px; border-radius: 14px; min-height: 56px; }
-  .serie > summary::-webkit-details-marker { display: none; }
-  .serie > summary:hover { background: var(--alto); }
-  .serie > summary:focus-visible { outline: 2px solid var(--amarillo); outline-offset: -2px; }
-  .serie > summary::after, .temp > summary::after { content: ""; grid-row: 1 / span 2; grid-column: 3; width: 8px; height: 8px; border-right: 2px solid var(--suave); border-bottom: 2px solid var(--suave); transform: rotate(45deg) translateY(-2px); transition: transform .3s var(--curva); }
-  details[open] > summary::after { transform: rotate(225deg); }
-  .serie > summary img { grid-row: 1 / span 3; width: 40px; height: 60px; border-radius: 8px; object-fit: cover; background: #3b3f55; }
-  .serie > summary b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .serie > summary small { color: var(--suave); font-variant-numeric: tabular-nums; }
-  .barra { height: 6px; border-radius: 999px; background: var(--alto); overflow: hidden; }
-  .barra i { display: block; height: 100%; border-radius: 999px; background: var(--amarillo); }
-  .temp { margin: 0 8px 6px; border-radius: 12px; background: var(--alto); }
-  .temp > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; min-height: 44px; border-radius: 12px; font-weight: 600; }
-  .temp > summary::-webkit-details-marker { display: none; }
-  .temp > summary small { margin-left: auto; color: var(--suave); font-weight: 400; }
-  .temp > summary::after { grid-row: auto; grid-column: auto; }
-  .temp > summary:focus-visible { outline: 2px solid var(--amarillo); outline-offset: -2px; }
-  .temp ul { margin: 0; padding: 0 12px 10px; list-style: none; color: var(--suave); }
-  .temp li { padding: 4px 0; display: flex; gap: 10px; }
-  .temp li code { flex: none; font: inherit; font-variant-numeric: tabular-nums; color: var(--rojo); }
-  .serie > p { margin: 0; padding: 4px 12px 12px; color: var(--suave); }
 
   .tele { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #000; }
   .pantalla { position: relative; flex: 1; min-height: 0; }
@@ -124,8 +94,7 @@
   /* movil tumbado: solo iconos para dejar sitio al video */
   @media (max-height: 500px) and (orientation: landscape) {
     nav { width: var(--rail); }
-    nav .texto, #menu, .tabs, #series { display: none; }
-    nav #canales { display: block; }
+    nav .texto, #menu { display: none; }
     #ahora { padding: 6px 12px; min-height: 0; }
     #ahora .pos, #ahora .sin { display: none; }
     #canales { scrollbar-width: none; }
@@ -147,12 +116,7 @@
 </svg>
 <nav aria-label="Canales">
   <h1 class="logo" style="margin:0"><svg viewBox="0 0 330 80" role="img" aria-label="Argamasa TV"><use href="#logo"/></svg></h1>
-  <div class="tabs" role="group" aria-label="Vista">
-    <button id="t-canales" aria-pressed="true">Canales</button>
-    <button id="t-series" aria-pressed="false">Series</button>
-  </div>
   <div id="canales"></div>
-  <div id="series"></div>
   <button id="menu" aria-expanded="true" aria-label="Plegar o desplegar la lista">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 6l-6 6 6 6M19 6l-6 6 6 6"/></svg>
     <span>Plegar lista</span>
@@ -187,13 +151,6 @@ function plegar(si) { nav.classList.toggle("plegado", si); menu.setAttribute("ar
 plegar(localStorage.getItem("plegado") === "1");
 requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("listo")));
 menu.onclick = () => { const si = !nav.classList.contains("plegado"); plegar(si); localStorage.setItem("plegado", si ? "1" : "0"); };
-
-// Canales / Series (lo que tienes y lo que falta)
-const tabs = { canales: document.getElementById("t-canales"), series: document.getElementById("t-series") };
-for (const k in tabs) tabs[k].onclick = () => {
-  nav.classList.toggle("vista-series", k === "series");
-  for (const o in tabs) tabs[o].setAttribute("aria-pressed", o === k);
-};
 
 // Doble clic: pantalla completa del recuadro entero, para que el logo siga visible
 function completa(e) {
@@ -301,33 +258,6 @@ function pintar(forzar) {
   } else { sig.textContent = ""; luego.classList.remove("ver"); }
 }
 
-// ---- Series: lo que tienes y lo que falta ----
-function pintarSeries() {
-  const cont = document.getElementById("series");
-  cont.textContent = "";
-  const claves = Object.keys(info.series);
-  if (!claves.length) { const p = document.createElement("p"); p.id = "aviso"; p.textContent = "Sin datos de series todavía."; cont.append(p); return; }
-  for (const k of claves) {
-    const s = info.series[k], d = document.createElement("details"), r = document.createElement("summary"), img = new Image(), b = document.createElement("b"), sm = document.createElement("small"), bar = document.createElement("div"), fill = document.createElement("i");
-    d.className = "serie"; img.alt = ""; img.loading = "lazy"; img.onerror = () => img.remove(); if (s.poster) img.src = s.poster;
-    b.textContent = s.nombre;
-    const falta = (s.faltan || []).length;
-    sm.textContent = s.tengo + " de " + s.total + " · " + (falta ? "faltan " + falta : "completa");
-    bar.className = "barra"; fill.style.width = (s.total ? Math.floor(100 * s.tengo / s.total) : 0) + "%"; bar.append(fill);
-    r.append(img, b, sm, bar); d.append(r);
-    const por = {};
-    for (const e of s.faltan || []) (por[+e.id.slice(1, 3)] = por[+e.id.slice(1, 3)] || []).push(e);
-    for (const n of Object.keys(por)) {
-      const t = document.createElement("details"), rt = document.createElement("summary"), ul = document.createElement("ul"), nm = document.createElement("span"), c = document.createElement("small");
-      t.className = "temp"; nm.textContent = "Temporada " + n; c.textContent = "faltan " + por[n].length; rt.append(nm, c);
-      for (const e of por[n]) { const li = document.createElement("li"), cd = document.createElement("code"), tt = document.createElement("span"); cd.textContent = e.id.toUpperCase(); tt.textContent = e.t; li.append(cd, tt); ul.append(li); }
-      t.append(rt, ul); d.append(t);
-    }
-    if (!falta) { const p = document.createElement("p"); p.textContent = "Tienes todos los capítulos emitidos."; d.append(p); }
-    cont.append(d);
-  }
-}
-
 Promise.all([fetch("/canales.json").then(r => r.json()), cargarInfo()]).then(([l]) => {
   canales = l;
   for (const c of l) {
@@ -342,11 +272,10 @@ Promise.all([fetch("/canales.json").then(r => r.json()), cargarInfo()]).then(([l
     b.style.setProperty("--i", lista.children.length);
     lista.append(b);
   }
-  pintarSeries();
   cargarGuia().then(() => { if (l.length) play(l[0].id); pintar(true); });
   setInterval(pintar, 1000);
   setInterval(() => cargarGuia(), 600000);
-  setInterval(() => cargarInfo().then(pintarSeries), 600000);
+  setInterval(cargarInfo, 600000);
 }).catch(() => { lista.innerHTML = '<p id="aviso">Sin conexión con la Pi. Recarga la página.</p>'; });
 </script>
 </html>

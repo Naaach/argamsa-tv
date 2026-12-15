@@ -34,13 +34,12 @@ function AJson($series, [string]$fecha) {
 }
 
 # Datos para la web y la guia de la Pi (pi\info.json = /srv/tv/data/info.json): titulos y sinopsis de todos los capitulos emitidos.
-# Lo que tiene o le falta a la Pi lo calcula el servidor con su catalogo. $meta: carpeta -> @{ sinopsis; anio; poster }
+# $meta: carpeta -> @{ sinopsis; anio; poster }
 function AInfo($series, $meta) {
   $ss = [ordered]@{}; $es = [ordered]@{}
   foreach ($x in $series) {
     $k = Slug $x.carpeta; $m = $meta[$x.carpeta]
-    $ss[$k] = [ordered]@{ nombre = $x.nombre; sinopsis = "$($m.sinopsis)"; anio = "$($m.anio)"; poster = "$($m.poster)"
-      todos = @($x.ts | ForEach-Object { $_.eps | ForEach-Object { $_.id } }) }
+    $ss[$k] = [ordered]@{ nombre = $x.nombre; sinopsis = "$($m.sinopsis)"; anio = "$($m.anio)"; poster = "$($m.poster)" }
     foreach ($t in $x.ts) { foreach ($p in $t.eps) {
       $r = "$($p.sinopsis)"; if ($r.Length -gt 200) { $r = $r.Substring(0, 197).TrimEnd() + "..." }
       $es["$k/$($p.id)"] = [ordered]@{ t = "$($p.titulo)"; s = $r } } }
@@ -138,7 +137,7 @@ if ($Test) {
   $c = Cruce "Y" "Y" 2 @(@{ n = 1; eps = @(@{ e = 1; titulo = "a"; fecha = "2000-01-01" }) }) @("s01e01") $hoy
   if ((AJson @($c) "f") -notmatch '"faltan":\s*\[\s*\]') { throw "faltan vacio mal" }
   $inf = AInfo @($r) @{ X = @{ sinopsis = "s"; anio = "2000"; poster = "/p.jpg" } } | ConvertFrom-Json
-  if ("$($inf.series.x.todos)" -ne "s01e01 s01e02" -or $inf.eps.'x/s01e02'.t -ne "Dos" -or $inf.series.x.poster -ne "/p.jpg") { throw "Info mal" }
+  if ($inf.eps.'x/s01e02'.t -ne "Dos" -or $inf.series.x.poster -ne "/p.jpg") { throw "Info mal" }
   $html = AHtml @($r) @(@{ carpeta = "Z&"; msg = "x" }) "f"
   if ($html -notmatch 'S01E01 - Uno &lt;b&gt;' -or $html -match 'Uno <b>' -or $html -notmatch 'Z&amp;') { throw "Html mal" }
   Write-Host "Test OK"; exit 0
@@ -166,18 +165,33 @@ $series = @(); $errores = @(); $meta = @{}
 foreach ($p in $mapa.PSObject.Properties) {
   try {
     $tengo = @($plan | Where-Object { $_.Serie -eq $p.Name -and $_.Id -match '^s\d\de\d+$' } | ForEach-Object Id | Sort-Object -Unique)
-    $tv = Tmdb "tv/$($p.Value)"
-    $temps = foreach ($s in ($tv.seasons | Where-Object { $_.season_number -gt 0 })) {
-      $d = Tmdb "tv/$($p.Value)/season/$($s.season_number)"
+    # series.json: 615, o { "id": 615, "grupo": "<grupo de episodios de TMDB>", "hasta": 4 }: las temporadas 1..hasta salen del grupo (p.ej. orden DVD) y el resto de la numeracion normal
+    $tid = if ($p.Value.id) { [int]$p.Value.id } else { [int]$p.Value }
+    $hasta = if ($p.Value.grupo) { [int]$p.Value.hasta } else { 0 }
+    $tv = Tmdb "tv/$tid"
+    $temps = @(foreach ($s in ($tv.seasons | Where-Object { $_.season_number -gt $hasta })) {
+      $d = Tmdb "tv/$tid/season/$($s.season_number)"
       @{ n = [int]$s.season_number; eps = @($d.episodes | ForEach-Object { @{ e = [int]$_.episode_number; titulo = "$($_.name)"; sinopsis = "$($_.overview)"; fecha = "$($_.air_date)" } }) }
+    })
+    if ($hasta) {
+      $gr = Tmdb "tv/episode_group/$($p.Value.grupo)"
+      $temps += @($gr.groups | Where-Object { $_.order -ge 1 -and $_.order -le $hasta } | ForEach-Object {
+        @{ n = [int]$_.order; eps = @($_.episodes | ForEach-Object { @{ e = [int]$_.order + 1; titulo = "$($_.name)"; sinopsis = "$($_.overview)"; fecha = "$($_.air_date)" } }) } })
     }
-    $series += Cruce $p.Name $tv.name ([int]$p.Value) @($temps) $tengo $hoy
+    $series += Cruce $p.Name $tv.name $tid @($temps) $tengo $hoy
     $meta[$p.Name] = @{ sinopsis = "$($tv.overview)"; anio = "$($tv.first_air_date)".Split('-')[0]; poster = "" }
     if ($tv.poster_path) {
       $img = Join-Path $raiz "pi\img\poster\$(Slug $p.Name).jpg"
       New-Item -ItemType Directory -Force (Split-Path $img) | Out-Null
       if (-not (Test-Path -LiteralPath $img)) { try { (New-Object Net.WebClient).DownloadFile("https://image.tmdb.org/t/p/w342$($tv.poster_path)", $img) } catch {} }
       if (Test-Path -LiteralPath $img) { $meta[$p.Name].poster = "/media/_img/poster/$(Slug $p.Name).jpg" }
+      # icono del canal (96x96) si la serie no tiene uno propio: recorte cuadrado del poster
+      $ico = Join-Path $raiz "pi\img\icono\$(Slug $p.Name).png"
+      if ((Test-Path -LiteralPath $img) -and -not (Test-Path -LiteralPath $ico) -and (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+        New-Item -ItemType Directory -Force (Split-Path $ico) | Out-Null
+        & ffmpeg -hide_banner -loglevel error -y -i $img -vf "crop=iw:iw:0:(ih-iw)/2,scale=96:96" $ico
+        if ($LASTEXITCODE -eq 0) { Write-Host "Icono nuevo: pi\img\icono\$(Slug $p.Name).png (subelo a /srv/tv/media/_img/icono/)" }
+      }
     }
   } catch { $errores += @{ carpeta = $p.Name; msg = $_.Exception.Message } }
 }

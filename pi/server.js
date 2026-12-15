@@ -9,28 +9,21 @@ const CAT = DATA + "/catalogo.json";
 const CFG = DATA + "/canales.json";
 
 const EST = DATA + "/estado.json";
-const INFO = DATA + "/info.json";   // titulos, sinopsis y faltantes (lo genera faltan.ps1 en el PC con TMDB; es opcional)
+const INFO = DATA + "/info.json";
 
 const PAGE = fs.readFileSync(__dirname + "/index.html");
 
 let state = null, stamp = "";
 
-// info.json trae todos los capitulos emitidos; aqui se cruza con el catalogo de la Pi para saber lo que tiene y lo que falta
-const VACIO = { txt: "{}", gz: zlib.gzipSync("{}"), obj: { series: {}, eps: {} }, key: "" };
+// info.json (titulos, sinopsis y posters) lo genera faltan.ps1 en el PC con TMDB; es opcional
+const VACIO = { txt: "{}", gz: zlib.gzipSync("{}"), obj: { series: {}, eps: {} }, mt: 0 };
 let info = VACIO;
-function loadInfo(cat) {
+function loadInfo() {
   try {
-    const key = fs.statSync(INFO).mtimeMs + "-" + stamp;
-    if (key === info.key) return info;
-    const obj = JSON.parse(fs.readFileSync(INFO, "utf8"));
-    for (const [k, s] of Object.entries(obj.series || {})) {
-      const falta = (s.todos || []).filter(id => !cat[k + "/" + id]);
-      s.total = (s.todos || []).length; s.tengo = s.total - falta.length;
-      s.faltan = falta.map(id => ({ id, t: ((obj.eps || {})[k + "/" + id] || {}).t || "" }));
-      delete s.todos;
-    }
-    const txt = JSON.stringify(obj);
-    info = { txt, gz: zlib.gzipSync(txt), obj, key };
+    const mt = fs.statSync(INFO).mtimeMs;
+    if (mt === info.mt) return info;
+    const txt = fs.readFileSync(INFO, "utf8");
+    info = { txt, gz: zlib.gzipSync(txt), obj: JSON.parse(txt), mt };
   } catch (e) { info = VACIO; }
   return info;
 }
@@ -119,7 +112,7 @@ function load() {
     fs.writeFileSync(EST, JSON.stringify(est));
   } catch (e) { console.error(e); }
   stamp = s;
-  state = { anchor, canales, target, cat };
+  state = { anchor, canales, target };
   return state;
 }
 
@@ -147,7 +140,7 @@ function m3u(st, host) {
 }
 
 function xmltv(st, host) {
-  const inf = loadInfo(st.cat).obj;
+  const inf = loadInfo().obj;
   const now = Date.now() / 1000, from = now - 3600, to = now + 7 * 86400;
   const fmt = s => new Date(s * 1000).toISOString().replace(/[-:T]/g, "").slice(0, 14) + " +0000";
   let x = '<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="canal-tv">\n';
@@ -190,7 +183,7 @@ http.createServer((req, res) => {
     if (p === "/guia.xml") return send(res, 200, "application/xml; charset=utf-8", xmltv(st, host));
     if (p === "/canales.json") return send(res, 200, "application/json", JSON.stringify(Object.entries(st.canales).map(([id, c]) => ({ id, nombre: c.nombre }))));
     if (p === "/info.json") {
-      const i = loadInfo(st.cat), gz = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
+      const i = loadInfo(), gz = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*", ...(gz && { "Content-Encoding": "gzip" }), Vary: "Accept-Encoding" });
       return res.end(gz ? i.gz : i.txt);
     }

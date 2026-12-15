@@ -1,5 +1,5 @@
 {
-  "Futurama": 615,
+  "Futurama": { "id": 615, "grupo": "5ad2557a0e0a266c25015a52", "hasta": 4 },
   "PadreDeFamilia": 1434,
   "PadreMadeInUsa": 1433,
   "RickAndMorty": 60625,

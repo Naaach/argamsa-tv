@@ -108,7 +108,8 @@ sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></pre>
 <table>
 <tr><th>Donde</th><th>Direccion</th></tr>
 <tr><td>Navegador</td><td><code>http://IP_DE_LA_PI/</code> (carga hls.js de internet; arranca al 50% de volumen, o mudo hasta el primer clic si el navegador bloquea el sonido). El logo (marca de agua abajo a la derecha) es un SVG dentro de <code>pi\index.html</code>; para pantalla completa usa el boton de arriba o doble clic. La lista de canales va a la izquierda y se pliega a solo iconos; los iconos son <code>pi\img\icono\&lt;id&gt;.png</code> (se copian a <code>/srv/tv/media/_img/icono/</code>). Las portadas (logo en las apps de tele) son <code>pi\img\&lt;id del canal&gt;.jpg</code></td></tr>
-<tr><td>Datos en la web</td><td>La web muestra que suena ahora (titulo y sinopsis), un aviso de lo que viene a continuacion y la vista <b>Series</b> con lo que tiene y lo que falta la Pi. Salen de <code>info.json</code>, que genera <code>scripts/faltan.ps1</code> en el PC con TMDB (la clave no sale del PC). Para actualizarlo: <code>scp pi/info.json IP:/srv/tv/data/</code> y <code>scp pi/img/poster/*.jpg IP:/srv/tv/media/_img/poster/</code>; no hace falta reiniciar. La guia IPTV (<code>guia.xml</code>) usa los mismos nombres. No hay boton de pantalla completa (doble clic en el video en escritorio).</td></tr>
+<tr><td>Datos en la web</td><td>La web muestra que suena ahora (titulo y sinopsis) y un aviso de lo que viene a continuacion; la pestana del navegador lleva el icono de la tele. Los datos salen de <code>info.json</code>, que genera <code>scripts/faltan.ps1</code> en el PC con TMDB (la clave no sale del PC). Para actualizarlo: <code>scp pi/info.json IP:/srv/tv/data/</code> y <code>scp pi/img/poster/*.jpg IP:/srv/tv/media/_img/poster/</code>; no hace falta reiniciar. La guia IPTV (<code>guia.xml</code>) usa los mismos nombres. Lo que falta de cada serie solo se ve en el PC (<code>docs/faltan.html</code> y la app). No hay boton de pantalla completa (doble clic en el video en escritorio). Si una serie nueva no tiene icono de canal, <code>faltan.ps1</code> crea uno (96x96) con su poster en <code>pi/img/icono/</code>: subelo a <code>/srv/tv/media/_img/icono/</code>.</td></tr>
+<tr><td>Numeracion distinta</td><td>Si una serie numera los capitulos distinto que TMDB (p.ej. orden DVD en Futurama), en <code>scripts/series.json</code> se pone <code>{ "id": 615, "grupo": "id-del-grupo-de-episodios", "hasta": 4 }</code>: las temporadas 1 a <code>hasta</code> salen de ese grupo y el resto de la numeracion normal. Los grupos se ven en <code>/tv/{id}/episode_groups</code> de TMDB.</td></tr>
 <tr><td>Publicar el codigo</td><td><code>scripts/publicar.ps1</code> prepara el repo publico con una lista cerrada de archivos y lo escanea; <code>-Subir</code> lo publica. Nunca sube videos, claves ni datos generados.</td></tr>
 <tr><td>App IPTV</td><td><code>http://IP_DE_LA_PI/playlist.m3u</code></td></tr>
 <tr><td>Guia</td><td><code>http://IP_DE_LA_PI/guia.xml</code></td></tr>
@@ -742,28 +743,21 @@ const CAT = DATA + &quot;/catalogo.json&quot;;
 const CFG = DATA + &quot;/canales.json&quot;;
 
 const EST = DATA + &quot;/estado.json&quot;;
-const INFO = DATA + &quot;/info.json&quot;;   // titulos, sinopsis y faltantes (lo genera faltan.ps1 en el PC con TMDB; es opcional)
+const INFO = DATA + &quot;/info.json&quot;;
 
 const PAGE = fs.readFileSync(__dirname + &quot;/index.html&quot;);
 
 let state = null, stamp = &quot;&quot;;
 
-// info.json trae todos los capitulos emitidos; aqui se cruza con el catalogo de la Pi para saber lo que tiene y lo que falta
-const VACIO = { txt: &quot;{}&quot;, gz: zlib.gzipSync(&quot;{}&quot;), obj: { series: {}, eps: {} }, key: &quot;&quot; };
+// info.json (titulos, sinopsis y posters) lo genera faltan.ps1 en el PC con TMDB; es opcional
+const VACIO = { txt: &quot;{}&quot;, gz: zlib.gzipSync(&quot;{}&quot;), obj: { series: {}, eps: {} }, mt: 0 };
 let info = VACIO;
-function loadInfo(cat) {
+function loadInfo() {
   try {
-    const key = fs.statSync(INFO).mtimeMs + &quot;-&quot; + stamp;
-    if (key === info.key) return info;
-    const obj = JSON.parse(fs.readFileSync(INFO, &quot;utf8&quot;));
-    for (const [k, s] of Object.entries(obj.series || {})) {
-      const falta = (s.todos || []).filter(id =&gt; !cat[k + &quot;/&quot; + id]);
-      s.total = (s.todos || []).length; s.tengo = s.total - falta.length;
-      s.faltan = falta.map(id =&gt; ({ id, t: ((obj.eps || {})[k + &quot;/&quot; + id] || {}).t || &quot;&quot; }));
-      delete s.todos;
-    }
-    const txt = JSON.stringify(obj);
-    info = { txt, gz: zlib.gzipSync(txt), obj, key };
+    const mt = fs.statSync(INFO).mtimeMs;
+    if (mt === info.mt) return info;
+    const txt = fs.readFileSync(INFO, &quot;utf8&quot;);
+    info = { txt, gz: zlib.gzipSync(txt), obj: JSON.parse(txt), mt };
   } catch (e) { info = VACIO; }
   return info;
 }
@@ -852,7 +846,7 @@ function load() {
     fs.writeFileSync(EST, JSON.stringify(est));
   } catch (e) { console.error(e); }
   stamp = s;
-  state = { anchor, canales, target, cat };
+  state = { anchor, canales, target };
   return state;
 }
 
@@ -880,7 +874,7 @@ function m3u(st, host) {
 }
 
 function xmltv(st, host) {
-  const inf = loadInfo(st.cat).obj;
+  const inf = loadInfo().obj;
   const now = Date.now() / 1000, from = now - 3600, to = now + 7 * 86400;
   const fmt = s =&gt; new Date(s * 1000).toISOString().replace(/[-:T]/g, &quot;&quot;).slice(0, 14) + &quot; +0000&quot;;
   let x = &#39;&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?&gt;\n&lt;tv generator-info-name=&quot;canal-tv&quot;&gt;\n&#39;;
@@ -923,7 +917,7 @@ http.createServer((req, res) =&gt; {
     if (p === &quot;/guia.xml&quot;) return send(res, 200, &quot;application/xml; charset=utf-8&quot;, xmltv(st, host));
     if (p === &quot;/canales.json&quot;) return send(res, 200, &quot;application/json&quot;, JSON.stringify(Object.entries(st.canales).map(([id, c]) =&gt; ({ id, nombre: c.nombre }))));
     if (p === &quot;/info.json&quot;) {
-      const i = loadInfo(st.cat), gz = /\bgzip\b/.test(req.headers[&quot;accept-encoding&quot;] || &quot;&quot;);
+      const i = loadInfo(), gz = /\bgzip\b/.test(req.headers[&quot;accept-encoding&quot;] || &quot;&quot;);
       res.writeHead(200, { &quot;Content-Type&quot;: &quot;application/json; charset=utf-8&quot;, &quot;Cache-Control&quot;: &quot;no-cache&quot;, &quot;Access-Control-Allow-Origin&quot;: &quot;*&quot;, ...(gz &amp;&amp; { &quot;Content-Encoding&quot;: &quot;gzip&quot; }), Vary: &quot;Accept-Encoding&quot; });
       return res.end(gz ? i.gz : i.txt);
     }
@@ -1466,6 +1460,7 @@ $win.Add_ContentRendered({
 &lt;meta charset=&quot;utf-8&quot;&gt;
 &lt;meta name=&quot;viewport&quot; content=&quot;width=device-width,initial-scale=1&quot;&gt;
 &lt;title&gt;Argamasa TV&lt;/title&gt;
+&lt;link rel=&quot;icon&quot; href=&quot;data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2080%2080%22%3E%3Cpath%20d=%22M22%206%2040%2022%2060%204%22%20fill=%22none%22%20stroke=%22%23ffd23f%22%20stroke-width=%225%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22/%3E%3Crect%20x=%224%22%20y=%2220%22%20width=%2272%22%20height=%2254%22%20rx=%2214%22%20fill=%22%23ffd23f%22/%3E%3Crect%20x=%2212%22%20y=%2228%22%20width=%2246%22%20height=%2238%22%20rx=%229%22%20fill=%22%2314151c%22/%3E%3Cpath%20d=%22M28%2037v20l18-10z%22%20fill=%22%23ff5d73%22/%3E%3Ccircle%20cx=%2267%22%20cy=%2237%22%20r=%224%22%20fill=%22%2314151c%22/%3E%3Ccircle%20cx=%2267%22%20cy=%2252%22%20r=%224%22%20fill=%22%2314151c%22/%3E%3C/svg%3E&quot;&gt;
 &lt;style&gt;
   :root { color-scheme: dark; --fondo: #0b0c11; --panel: #14151c; --alto: #20222d; --texto: #f4f4f7; --suave: #a9adbd; --amarillo: #ffd23f;
           --ancho: 272px; --rail: 76px; --curva: cubic-bezier(.16, 1, .3, 1); }
@@ -1495,43 +1490,12 @@ $win.Add_ContentRendered({
   .texto small { color: var(--suave); font-variant-numeric: tabular-nums; }
   .plegado .texto { opacity: 0; transform: translateX(-10px); }
   .plegado .logo svg { clip-path: inset(0 125px 0 0); }
-  .plegado .tabs, .plegado #series { display: none; }
-  nav.plegado #canales { display: block; }
   #menu { flex: none; width: auto; margin: 8px 10px 12px; color: var(--suave); white-space: nowrap; }
   #menu svg { flex: none; width: 44px; height: 32px; padding: 4px 10px; }
   .plegado #menu svg { transform: scaleX(-1); }
   .plegado #menu span { opacity: 0; }
   .plegado #canales { scrollbar-width: none; }
   #aviso { padding: 8px 6px; color: var(--suave); }
-
-  .tabs { flex: none; display: flex; gap: 6px; margin: 0 10px 6px; padding: 4px; border-radius: 999px; background: var(--fondo); }
-  .tabs button { flex: 1; min-height: 40px; border-radius: 999px; color: var(--suave); font-weight: 600; transition: background-color .2s, color .2s; }
-  .tabs button[aria-pressed=&quot;true&quot;] { background: var(--amarillo); color: #111; }
-  .tabs button:not([aria-pressed=&quot;true&quot;]):hover { background: var(--alto); color: var(--texto); }
-  #series { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 10px; scrollbar-width: thin; scrollbar-color: #3b3f55 transparent; }
-  nav:not(.vista-series) #series, nav.vista-series #canales { display: none; }
-  .serie { margin-bottom: 6px; border-radius: 14px; background: var(--fondo); }
-  .serie &gt; summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 40px 1fr 16px; gap: 2px 12px; align-items: center; padding: 8px; border-radius: 14px; min-height: 56px; }
-  .serie &gt; summary::-webkit-details-marker { display: none; }
-  .serie &gt; summary:hover { background: var(--alto); }
-  .serie &gt; summary:focus-visible { outline: 2px solid var(--amarillo); outline-offset: -2px; }
-  .serie &gt; summary::after, .temp &gt; summary::after { content: &quot;&quot;; grid-row: 1 / span 2; grid-column: 3; width: 8px; height: 8px; border-right: 2px solid var(--suave); border-bottom: 2px solid var(--suave); transform: rotate(45deg) translateY(-2px); transition: transform .3s var(--curva); }
-  details[open] &gt; summary::after { transform: rotate(225deg); }
-  .serie &gt; summary img { grid-row: 1 / span 3; width: 40px; height: 60px; border-radius: 8px; object-fit: cover; background: #3b3f55; }
-  .serie &gt; summary b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .serie &gt; summary small { color: var(--suave); font-variant-numeric: tabular-nums; }
-  .barra { height: 6px; border-radius: 999px; background: var(--alto); overflow: hidden; }
-  .barra i { display: block; height: 100%; border-radius: 999px; background: var(--amarillo); }
-  .temp { margin: 0 8px 6px; border-radius: 12px; background: var(--alto); }
-  .temp &gt; summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; min-height: 44px; border-radius: 12px; font-weight: 600; }
-  .temp &gt; summary::-webkit-details-marker { display: none; }
-  .temp &gt; summary small { margin-left: auto; color: var(--suave); font-weight: 400; }
-  .temp &gt; summary::after { grid-row: auto; grid-column: auto; }
-  .temp &gt; summary:focus-visible { outline: 2px solid var(--amarillo); outline-offset: -2px; }
-  .temp ul { margin: 0; padding: 0 12px 10px; list-style: none; color: var(--suave); }
-  .temp li { padding: 4px 0; display: flex; gap: 10px; }
-  .temp li code { flex: none; font: inherit; font-variant-numeric: tabular-nums; color: var(--rojo); }
-  .serie &gt; p { margin: 0; padding: 4px 12px 12px; color: var(--suave); }
 
   .tele { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #000; }
   .pantalla { position: relative; flex: 1; min-height: 0; }
@@ -1542,13 +1506,16 @@ $win.Add_ContentRendered({
   #luego { position: absolute; top: 16px; right: 16px; max-width: min(320px, calc(100% - 32px)); display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; border-radius: 14px; background: #0b0c11e6; box-shadow: 0 6px 20px #0008; pointer-events: none;
            opacity: 0; transform: translateY(-8px); transition: opacity .4s, transform .5s var(--curva); }
   #luego.ver { opacity: 1; transform: none; }
-  #luego img { width: 36px; height: 54px; border-radius: 6px; object-fit: cover; background: #3b3f55; }
+  #luego .pos { flex: none; width: 36px; height: 54px; border-radius: 6px; }
   #luego small { display: block; color: var(--amarillo); font-weight: 600; }
   #luego b, #luego span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #luego span { color: var(--suave); }
 
   #ahora { flex: none; display: flex; gap: 14px; padding: 12px 16px 14px; background: var(--panel); min-height: 96px; }
-  #ahora img { flex: none; width: 56px; height: 84px; border-radius: 10px; object-fit: cover; background: #3b3f55; }
+  #ahora .pos { flex: none; width: 56px; height: 84px; border-radius: 10px; }
+  .pos { overflow: hidden; background: #3b3f55; }
+  .pos img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .pos[hidden] { display: none; }
   #ahora .datos { min-width: 0; flex: 1; }
   #ahora h2 { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
   #ahora h2 span { margin-left: 8px; color: var(--amarillo); font-variant-numeric: tabular-nums; font-size: .9rem; }
@@ -1571,7 +1538,7 @@ $win.Add_ContentRendered({
     .tele { order: -1; flex: none; width: 100%; }
     .pantalla { flex: none; aspect-ratio: 16 / 9; }
     #ahora { padding: 10px 12px 12px; min-height: 0; }
-    #ahora img { width: 44px; height: 66px; }
+    #ahora .pos { width: 44px; height: 66px; }
     nav, nav.plegado { flex: 1; min-height: 0; width: 100%; height: auto; }
     .logo { height: 64px; padding: 14px 0 0 16px; }
     .logo svg, .plegado .logo svg { clip-path: none; }
@@ -1584,10 +1551,9 @@ $win.Add_ContentRendered({
   /* movil tumbado: solo iconos para dejar sitio al video */
   @media (max-height: 500px) and (orientation: landscape) {
     nav { width: var(--rail); }
-    nav .texto, #menu, .tabs, #series { display: none; }
-    nav #canales { display: block; }
+    nav .texto, #menu { display: none; }
     #ahora { padding: 6px 12px; min-height: 0; }
-    #ahora img, #ahora .sin { display: none; }
+    #ahora .pos, #ahora .sin { display: none; }
     #canales { scrollbar-width: none; }
     nav .logo svg { clip-path: inset(0 125px 0 0); }
     .logo { height: 56px; padding-top: 10px; }
@@ -1607,12 +1573,7 @@ $win.Add_ContentRendered({
 &lt;/svg&gt;
 &lt;nav aria-label=&quot;Canales&quot;&gt;
   &lt;h1 class=&quot;logo&quot; style=&quot;margin:0&quot;&gt;&lt;svg viewBox=&quot;0 0 330 80&quot; role=&quot;img&quot; aria-label=&quot;Argamasa TV&quot;&gt;&lt;use href=&quot;#logo&quot;/&gt;&lt;/svg&gt;&lt;/h1&gt;
-  &lt;div class=&quot;tabs&quot; role=&quot;group&quot; aria-label=&quot;Vista&quot;&gt;
-    &lt;button id=&quot;t-canales&quot; aria-pressed=&quot;true&quot;&gt;Canales&lt;/button&gt;
-    &lt;button id=&quot;t-series&quot; aria-pressed=&quot;false&quot;&gt;Series&lt;/button&gt;
-  &lt;/div&gt;
   &lt;div id=&quot;canales&quot;&gt;&lt;/div&gt;
-  &lt;div id=&quot;series&quot;&gt;&lt;/div&gt;
   &lt;button id=&quot;menu&quot; aria-expanded=&quot;true&quot; aria-label=&quot;Plegar o desplegar la lista&quot;&gt;
     &lt;svg viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M13 6l-6 6 6 6M19 6l-6 6 6 6&quot;/&gt;&lt;/svg&gt;
     &lt;span&gt;Plegar lista&lt;/span&gt;
@@ -1623,10 +1584,10 @@ $win.Add_ContentRendered({
     &lt;video id=&quot;v&quot; autoplay controls controlslist=&quot;nofullscreen&quot; playsinline&gt;&lt;/video&gt;
     &lt;div class=&quot;marca&quot; aria-hidden=&quot;true&quot;&gt;&lt;svg viewBox=&quot;0 0 330 80&quot;&gt;&lt;use href=&quot;#logo&quot;/&gt;&lt;/svg&gt;&lt;/div&gt;
     &lt;button id=&quot;sonido&quot; hidden&gt;Activar sonido&lt;/button&gt;
-    &lt;div id=&quot;luego&quot; aria-hidden=&quot;true&quot;&gt;&lt;img alt=&quot;&quot;&gt;&lt;div&gt;&lt;small&gt;A continuaci&#243;n&lt;/small&gt;&lt;b&gt;&lt;/b&gt;&lt;span&gt;&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;
+    &lt;div id=&quot;luego&quot; aria-hidden=&quot;true&quot;&gt;&lt;span class=&quot;pos&quot;&gt;&lt;/span&gt;&lt;div&gt;&lt;small&gt;A continuaci&#243;n&lt;/small&gt;&lt;b&gt;&lt;/b&gt;&lt;span&gt;&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;
   &lt;/div&gt;
   &lt;section id=&quot;ahora&quot; aria-live=&quot;polite&quot; hidden&gt;
-    &lt;img alt=&quot;&quot;&gt;
+    &lt;span class=&quot;pos&quot;&gt;&lt;/span&gt;
     &lt;div class=&quot;datos&quot;&gt;
       &lt;h2&gt;&lt;span class=&quot;num&quot;&gt;&lt;/span&gt;&lt;/h2&gt;
       &lt;p class=&quot;tit&quot;&gt;&lt;/p&gt;
@@ -1647,13 +1608,6 @@ function plegar(si) { nav.classList.toggle(&quot;plegado&quot;, si); menu.setAtt
 plegar(localStorage.getItem(&quot;plegado&quot;) === &quot;1&quot;);
 requestAnimationFrame(() =&gt; requestAnimationFrame(() =&gt; document.body.classList.add(&quot;listo&quot;)));
 menu.onclick = () =&gt; { const si = !nav.classList.contains(&quot;plegado&quot;); plegar(si); localStorage.setItem(&quot;plegado&quot;, si ? &quot;1&quot; : &quot;0&quot;); };
-
-// Canales / Series (lo que tienes y lo que falta)
-const tabs = { canales: document.getElementById(&quot;t-canales&quot;), series: document.getElementById(&quot;t-series&quot;) };
-for (const k in tabs) tabs[k].onclick = () =&gt; {
-  nav.classList.toggle(&quot;vista-series&quot;, k === &quot;series&quot;);
-  for (const o in tabs) tabs[o].setAttribute(&quot;aria-pressed&quot;, o === k);
-};
 
 // Doble clic: pantalla completa del recuadro entero, para que el logo siga visible
 function completa(e) {
@@ -1719,7 +1673,13 @@ function datos(key) {
   const [serie, ep] = key.split(&quot;/&quot;), e = info.eps[key] || {}, s = info.series[serie] || {};
   return { serie: nombreSerie(serie), num: ep.toUpperCase(), titulo: e.t || &quot;&quot;, sinopsis: e.s || &quot;&quot;, poster: s.poster || &quot;&quot; };
 }
-function poner(img, src) { img.hidden = !src; if (src) img.src = src; }
+function poner(w, src) {
+  w.hidden = !src;
+  if (!src) return;
+  let i = w.firstChild;
+  if (!i) { i = new Image(); i.alt = &quot;&quot;; w.append(i); }
+  if (i.getAttribute(&quot;src&quot;) !== src) i.src = src;
+}
 const set = (el, txt) =&gt; { if (el.textContent !== txt) el.textContent = txt; };
 const hhmm = t =&gt; new Date(t).toLocaleTimeString([], { hour: &quot;2-digit&quot;, minute: &quot;2-digit&quot; });
 
@@ -1742,7 +1702,7 @@ function pintar(forzar) {
     const h2 = ahoraEl.querySelector(&quot;h2&quot;); h2.textContent = d.serie; const n = document.createElement(&quot;span&quot;); n.textContent = d.num; h2.append(n);
     set(ahoraEl.querySelector(&quot;.tit&quot;), d.titulo); ahoraEl.querySelector(&quot;.tit&quot;).hidden = !d.titulo;
     set(ahoraEl.querySelector(&quot;.sin&quot;), d.sinopsis); ahoraEl.querySelector(&quot;.sin&quot;).hidden = !d.sinopsis;
-    poner(ahoraEl.querySelector(&quot;img&quot;), d.poster);
+    poner(ahoraEl.querySelector(&quot;.pos&quot;), d.poster);
   }
   const sig = ahoraEl.querySelector(&quot;.sig&quot;), resta = (w.ahora.fin - t) / 1000;
   if (w.sig) {
@@ -1750,36 +1710,9 @@ function pintar(forzar) {
     set(sig, &quot;Despu&#233;s (&quot; + hhmm(w.sig.ini + RETRASO) + &quot;) &#183; &quot; + n.serie + (n.titulo ? &quot; &#183; &quot; + n.titulo : &quot; &quot; + n.num));
     sig.classList.toggle(&quot;pronto&quot;, resta &lt;= AVISO);
     const ver = resta &lt;= AVISO &amp;&amp; resta &gt; 0;
-    if (ver) { const b = luego.querySelector(&quot;b&quot;), sp = luego.querySelector(&quot;span&quot;); set(b, n.serie); set(sp, n.titulo || n.num); poner(luego.querySelector(&quot;img&quot;), n.poster); }
+    if (ver) { const b = luego.querySelector(&quot;b&quot;), sp = luego.querySelector(&quot;span&quot;); set(b, n.serie); set(sp, n.titulo || n.num); poner(luego.querySelector(&quot;.pos&quot;), n.poster); }
     luego.classList.toggle(&quot;ver&quot;, ver);
   } else { sig.textContent = &quot;&quot;; luego.classList.remove(&quot;ver&quot;); }
-}
-
-// ---- Series: lo que tienes y lo que falta ----
-function pintarSeries() {
-  const cont = document.getElementById(&quot;series&quot;);
-  cont.textContent = &quot;&quot;;
-  const claves = Object.keys(info.series);
-  if (!claves.length) { const p = document.createElement(&quot;p&quot;); p.id = &quot;aviso&quot;; p.textContent = &quot;Sin datos de series todav&#237;a.&quot;; cont.append(p); return; }
-  for (const k of claves) {
-    const s = info.series[k], d = document.createElement(&quot;details&quot;), r = document.createElement(&quot;summary&quot;), img = new Image(), b = document.createElement(&quot;b&quot;), sm = document.createElement(&quot;small&quot;), bar = document.createElement(&quot;div&quot;), fill = document.createElement(&quot;i&quot;);
-    d.className = &quot;serie&quot;; img.alt = &quot;&quot;; img.loading = &quot;lazy&quot;; img.onerror = () =&gt; img.remove(); if (s.poster) img.src = s.poster;
-    b.textContent = s.nombre;
-    const falta = (s.faltan || []).length;
-    sm.textContent = s.tengo + &quot; de &quot; + s.total + &quot; &#183; &quot; + (falta ? &quot;faltan &quot; + falta : &quot;completa&quot;);
-    bar.className = &quot;barra&quot;; fill.style.width = (s.total ? Math.floor(100 * s.tengo / s.total) : 0) + &quot;%&quot;; bar.append(fill);
-    r.append(img, b, sm, bar); d.append(r);
-    const por = {};
-    for (const e of s.faltan || []) (por[+e.id.slice(1, 3)] = por[+e.id.slice(1, 3)] || []).push(e);
-    for (const n of Object.keys(por)) {
-      const t = document.createElement(&quot;details&quot;), rt = document.createElement(&quot;summary&quot;), ul = document.createElement(&quot;ul&quot;), nm = document.createElement(&quot;span&quot;), c = document.createElement(&quot;small&quot;);
-      t.className = &quot;temp&quot;; nm.textContent = &quot;Temporada &quot; + n; c.textContent = &quot;faltan &quot; + por[n].length; rt.append(nm, c);
-      for (const e of por[n]) { const li = document.createElement(&quot;li&quot;), cd = document.createElement(&quot;code&quot;), tt = document.createElement(&quot;span&quot;); cd.textContent = e.id.toUpperCase(); tt.textContent = e.t; li.append(cd, tt); ul.append(li); }
-      t.append(rt, ul); d.append(t);
-    }
-    if (!falta) { const p = document.createElement(&quot;p&quot;); p.textContent = &quot;Tienes todos los cap&#237;tulos emitidos.&quot;; d.append(p); }
-    cont.append(d);
-  }
 }
 
 Promise.all([fetch(&quot;/canales.json&quot;).then(r =&gt; r.json()), cargarInfo()]).then(([l]) =&gt; {
@@ -1796,11 +1729,10 @@ Promise.all([fetch(&quot;/canales.json&quot;).then(r =&gt; r.json()), cargarInfo
     b.style.setProperty(&quot;--i&quot;, lista.children.length);
     lista.append(b);
   }
-  pintarSeries();
   cargarGuia().then(() =&gt; { if (l.length) play(l[0].id); pintar(true); });
   setInterval(pintar, 1000);
   setInterval(() =&gt; cargarGuia(), 600000);
-  setInterval(() =&gt; cargarInfo().then(pintarSeries), 600000);
+  setInterval(cargarInfo, 600000);
 }).catch(() =&gt; { lista.innerHTML = &#39;&lt;p id=&quot;aviso&quot;&gt;Sin conexi&#243;n con la Pi. Recarga la p&#225;gina.&lt;/p&gt;&#39;; });
 &lt;/script&gt;
 &lt;/html&gt;

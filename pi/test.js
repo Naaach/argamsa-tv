@@ -38,12 +38,10 @@ async function now() {
     }
     // con info.json la guia lleva nombre, titulo del capitulo, sinopsis y poster; sin el, queda como antes
     assert.strictEqual(await get("/info.json"), "{}");
-    fs.writeFileSync(dir + "/info.json", JSON.stringify({ series: { a: { nombre: "Serie <A>", poster: "/media/_img/poster/a.jpg", todos: ["s01e10", "s01e11", "s01e30"] } }, eps: { "a/s01e10": { t: "Piloto", s: "Sinopsis & mas" }, "a/s01e30": { t: "Falta" } } }));
+    fs.writeFileSync(dir + "/info.json", JSON.stringify({ series: { a: { nombre: "Serie <A>", poster: "/media/_img/poster/a.jpg" } }, eps: { "a/s01e10": { t: "Piloto", s: "Sinopsis & mas" }, "a/s01e30": { t: "Falta" } } }));
     const g = await get("/guia.xml");
     assert(g.includes('channel="a"><title lang="es">Serie &lt;A&gt;</title><sub-title lang="es">S01E10 - Piloto</sub-title><desc lang="es">Sinopsis &amp; mas</desc><icon src="http://127.0.0.1:' + port + '/media/_img/poster/a.jpg"/>'), "guia sin datos");
     assert(g.includes('<episode-num system="canal-tv">a/s01e10</episode-num>') && g.includes("<title lang=\"es\">b S01E1"), "guia mal");
-    const inf = JSON.parse(await get("/info.json")).series.a;
-    assert(inf.tengo === 2 && inf.total === 3 && inf.faltan.length === 1 && inf.faltan[0].id === "s01e30" && inf.faltan[0].t === "Falta" && !inf.todos, "faltantes mal");
     assert((await get("/info.json")).includes("Piloto"));
     console.log("Test OK");
   } finally { srv.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
