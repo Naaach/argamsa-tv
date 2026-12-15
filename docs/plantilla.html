@@ -54,6 +54,7 @@ hls\ conversion temporal  -- scp -->  nginx :80 -> server.js :3000  ->  tele / m
 <p><b>Reglas del script</b></p>
 <ul>
 <li>Dos ventanas en paralelo: la principal convierte (2 capitulos a la vez, <code>-Paralelo</code>) y la segunda (se abre sola) sube. La cola son las carpetas terminadas de <code>hls\</code>: si cierras algo, se sigue en la siguiente ejecucion.</li>
+<li>Boton <b>Solo subir</b> (con la conversion parada): sube a la Pi lo que ya esta convertido y pendiente, sin convertir nada mas, y termina solo cuando la cola esta vacia. Es lo mismo que <code>tv.ps1 -Subir</code>.</li>
 <li>Si respondes <code>Enter</code> (todos), revisa <code>TV\</code> cada 10 minutos (<code>-Cada</code>, 0 = no). Ignora los videos que aun se estan escribiendo. En estas revisiones no renombra ni mueve: eso se pregunta al arrancar.</li>
 <li>La Pi manda: un capitulo esta enviado si tiene todos sus trozos alli y figura en el catalogo.</li>
 <li>Temporada y capitulo salen del nombre del archivo: <code>S10E13</code>, <code>9x03</code>, <code>Cap.901</code>, <code>S1014</code>, <code>402_titulo</code>, <code>Futu804 [web]</code>, <code>PFami1315 [web]</code>. Si el archivo no esta ya ordenado y su carpeta lleva <code>[Cap.802]</code>, manda el numero de la carpeta (a veces el archivo trae mal el numero).</li>

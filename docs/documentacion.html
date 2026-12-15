@@ -54,6 +54,7 @@ hls\ conversion temporal  -- scp -->  nginx :80 -> server.js :3000  ->  tele / m
 <p><b>Reglas del script</b></p>
 <ul>
 <li>Dos ventanas en paralelo: la principal convierte (2 capitulos a la vez, <code>-Paralelo</code>) y la segunda (se abre sola) sube. La cola son las carpetas terminadas de <code>hls\</code>: si cierras algo, se sigue en la siguiente ejecucion.</li>
+<li>Boton <b>Solo subir</b> (con la conversion parada): sube a la Pi lo que ya esta convertido y pendiente, sin convertir nada mas, y termina solo cuando la cola esta vacia. Es lo mismo que <code>tv.ps1 -Subir</code>.</li>
 <li>Si respondes <code>Enter</code> (todos), revisa <code>TV\</code> cada 10 minutos (<code>-Cada</code>, 0 = no). Ignora los videos que aun se estan escribiendo. En estas revisiones no renombra ni mueve: eso se pregunta al arrancar.</li>
 <li>La Pi manda: un capitulo esta enviado si tiene todos sus trozos alli y figura en el catalogo.</li>
 <li>Temporada y capitulo salen del nombre del archivo: <code>S10E13</code>, <code>9x03</code>, <code>Cap.901</code>, <code>S1014</code>, <code>402_titulo</code>, <code>Futu804 [web]</code>, <code>PFami1315 [web]</code>. Si el archivo no esta ya ordenado y su carpeta lleva <code>[Cap.802]</code>, manda el numero de la carpeta (a veces el archivo trae mal el numero).</li>
@@ -1008,6 +1009,7 @@ if (-not $Foto) {
     &lt;/StackPanel&gt;
     &lt;DockPanel DockPanel.Dock=&quot;Top&quot; Margin=&quot;0,0,0,16&quot;&gt;
       &lt;Button x:Name=&quot;Boton&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Empezar&quot; Padding=&quot;28,10&quot; FontSize=&quot;15&quot; FontWeight=&quot;Bold&quot; Background=&quot;#FFD23F&quot; Foreground=&quot;#111111&quot; BorderThickness=&quot;0&quot;/&gt;
+      &lt;Button x:Name=&quot;SoloSubir&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Solo subir&quot; Padding=&quot;14,10&quot; Margin=&quot;0,0,12,0&quot; ToolTip=&quot;Sube a la Pi lo que ya est&amp;#225; convertido y pendiente, sin convertir nada m&amp;#225;s&quot;/&gt;
       &lt;Button x:Name=&quot;Formato&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Revisar formato&quot; Padding=&quot;14,10&quot; Margin=&quot;0,0,12,0&quot; ToolTip=&quot;Para videos que salen aplastados. Con la conversi&amp;#243;n parada&quot;/&gt;
       &lt;StackPanel DockPanel.Dock=&quot;Right&quot; Orientation=&quot;Horizontal&quot; Margin=&quot;0,0,12,0&quot;&gt;
         &lt;TextBlock Text=&quot;Potencia&quot; VerticalAlignment=&quot;Center&quot; Foreground=&quot;#A9ADBD&quot; Margin=&quot;0,0,12,0&quot;/&gt;
@@ -1071,7 +1073,7 @@ if (-not $Foto) {
 &#39;@
 $win = [Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $xaml))
 $ui = @{}
-&quot;Boton&quot;,&quot;Formato&quot;,&quot;Alta&quot;,&quot;Baja&quot;,&quot;CEstado&quot;,&quot;Barra&quot;,&quot;CResto&quot;,&quot;CAhora&quot;,&quot;CLog&quot;,&quot;SEstado&quot;,&quot;SCola&quot;,&quot;SLista&quot;,&quot;SLog&quot;,&quot;VerCanal&quot;,&quot;VerSeries&quot;,&quot;VistaCanal&quot;,&quot;VistaSeries&quot;,&quot;VerFalta&quot;,&quot;Actualizar&quot;,&quot;FEstado&quot;,&quot;FLista&quot;,&quot;FTitulo&quot;,&quot;FDetalle&quot; | ForEach-Object { $ui[$_] = $win.FindName($_) }
+&quot;Boton&quot;,&quot;Formato&quot;,&quot;SoloSubir&quot;,&quot;Alta&quot;,&quot;Baja&quot;,&quot;CEstado&quot;,&quot;Barra&quot;,&quot;CResto&quot;,&quot;CAhora&quot;,&quot;CLog&quot;,&quot;SEstado&quot;,&quot;SCola&quot;,&quot;SLista&quot;,&quot;SLog&quot;,&quot;VerCanal&quot;,&quot;VerSeries&quot;,&quot;VistaCanal&quot;,&quot;VistaSeries&quot;,&quot;VerFalta&quot;,&quot;Actualizar&quot;,&quot;FEstado&quot;,&quot;FLista&quot;,&quot;FTitulo&quot;,&quot;FDetalle&quot; | ForEach-Object { $ui[$_] = $win.FindName($_) }
 
 $oem = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
 $conv = @{ P = $null; Log = Join-Path $env:TEMP &quot;argamasa-convertir.log&quot;; Pos = 0; Resto = &quot;&quot;; Estado = &quot;CEstado&quot;; Lista = &quot;CLog&quot; }
@@ -1145,6 +1147,7 @@ function Limpio {
 function Poner([bool]$enMarcha) {
   $ui.Boton.Content = if ($enMarcha) { &quot;Parar&quot; } else { &quot;Empezar&quot; }
   $ui.Alta.IsEnabled = -not $enMarcha; $ui.Baja.IsEnabled = -not $enMarcha; $ui.Formato.IsEnabled = -not $enMarcha
+  $ui.SoloSubir.IsEnabled = -not $enMarcha -and -not (Vivo $sub)   # con la conversion en marcha ya sube la otra ventana
 }
 
 $reloj = New-Object Windows.Threading.DispatcherTimer
@@ -1152,7 +1155,11 @@ $reloj.Interval = [TimeSpan]::FromSeconds(2)
 $script:vueltas = 0
 $reloj.Add_Tick({
   Seguir $conv; Seguir $sub; MirarDisco
-  if (-not $conv.P) { return }
+  if (-not $conv.P) {
+    # &quot;Solo subir&quot;: al terminar la subida se vuelve a habilitar el boton
+    if ($script:soloSubir -and -not (Vivo $sub)) { $script:soloSubir = $false; $ui.SoloSubir.IsEnabled = $true; $sub.P = $null; if ($ui.SEstado.Text -notmatch &#39;Subida terminada&#39;) { $ui.SEstado.Text = &quot;Subida terminada&quot; } }
+    return
+  }
   $script:vueltas++
   if (Vivo $conv) {
     # la subida arranca cuando la conversion ya esta en marcha, y se reabre si se cae
@@ -1175,6 +1182,14 @@ $ui.Boton.Add_Click({
     Lanzar $conv &quot;-Todo -SinSubida -Potencia $potencia&quot;
     Poner $true
   }
+})
+
+$ui.SoloSubir.Add_Click({
+  if ($conv.P -or (Vivo $sub)) { return }
+  if (-not (Limpio)) { return }
+  $script:soloSubir = $true; $ui.SoloSubir.IsEnabled = $false
+  $ui.SEstado.Text = &quot;Subiendo lo pendiente...&quot;
+  Lanzar $sub &quot;-Subir&quot;
 })
 
 $ui.Formato.Add_Click({

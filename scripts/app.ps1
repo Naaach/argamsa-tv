@@ -76,6 +76,7 @@ if (-not $Foto) {
     </StackPanel>
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
       <Button x:Name="Boton" DockPanel.Dock="Right" Content="Empezar" Padding="28,10" FontSize="15" FontWeight="Bold" Background="#FFD23F" Foreground="#111111" BorderThickness="0"/>
+      <Button x:Name="SoloSubir" DockPanel.Dock="Right" Content="Solo subir" Padding="14,10" Margin="0,0,12,0" ToolTip="Sube a la Pi lo que ya est&#225; convertido y pendiente, sin convertir nada m&#225;s"/>
       <Button x:Name="Formato" DockPanel.Dock="Right" Content="Revisar formato" Padding="14,10" Margin="0,0,12,0" ToolTip="Para videos que salen aplastados. Con la conversi&#243;n parada"/>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,12,0">
         <TextBlock Text="Potencia" VerticalAlignment="Center" Foreground="#A9ADBD" Margin="0,0,12,0"/>
@@ -139,7 +140,7 @@ if (-not $Foto) {
 '@
 $win = [Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $xaml))
 $ui = @{}
-"Boton","Formato","Alta","Baja","CEstado","Barra","CResto","CAhora","CLog","SEstado","SCola","SLista","SLog","VerCanal","VerSeries","VistaCanal","VistaSeries","VerFalta","Actualizar","FEstado","FLista","FTitulo","FDetalle" | ForEach-Object { $ui[$_] = $win.FindName($_) }
+"Boton","Formato","SoloSubir","Alta","Baja","CEstado","Barra","CResto","CAhora","CLog","SEstado","SCola","SLista","SLog","VerCanal","VerSeries","VistaCanal","VistaSeries","VerFalta","Actualizar","FEstado","FLista","FTitulo","FDetalle" | ForEach-Object { $ui[$_] = $win.FindName($_) }
 
 $oem = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
 $conv = @{ P = $null; Log = Join-Path $env:TEMP "argamasa-convertir.log"; Pos = 0; Resto = ""; Estado = "CEstado"; Lista = "CLog" }
@@ -213,6 +214,7 @@ function Limpio {
 function Poner([bool]$enMarcha) {
   $ui.Boton.Content = if ($enMarcha) { "Parar" } else { "Empezar" }
   $ui.Alta.IsEnabled = -not $enMarcha; $ui.Baja.IsEnabled = -not $enMarcha; $ui.Formato.IsEnabled = -not $enMarcha
+  $ui.SoloSubir.IsEnabled = -not $enMarcha -and -not (Vivo $sub)   # con la conversion en marcha ya sube la otra ventana
 }
 
 $reloj = New-Object Windows.Threading.DispatcherTimer
@@ -220,7 +222,11 @@ $reloj.Interval = [TimeSpan]::FromSeconds(2)
 $script:vueltas = 0
 $reloj.Add_Tick({
   Seguir $conv; Seguir $sub; MirarDisco
-  if (-not $conv.P) { return }
+  if (-not $conv.P) {
+    # "Solo subir": al terminar la subida se vuelve a habilitar el boton
+    if ($script:soloSubir -and -not (Vivo $sub)) { $script:soloSubir = $false; $ui.SoloSubir.IsEnabled = $true; $sub.P = $null; if ($ui.SEstado.Text -notmatch 'Subida terminada') { $ui.SEstado.Text = "Subida terminada" } }
+    return
+  }
   $script:vueltas++
   if (Vivo $conv) {
     # la subida arranca cuando la conversion ya esta en marcha, y se reabre si se cae
@@ -243,6 +249,14 @@ $ui.Boton.Add_Click({
     Lanzar $conv "-Todo -SinSubida -Potencia $potencia"
     Poner $true
   }
+})
+
+$ui.SoloSubir.Add_Click({
+  if ($conv.P -or (Vivo $sub)) { return }
+  if (-not (Limpio)) { return }
+  $script:soloSubir = $true; $ui.SoloSubir.IsEnabled = $false
+  $ui.SEstado.Text = "Subiendo lo pendiente..."
+  Lanzar $sub "-Subir"
 })
 
 $ui.Formato.Add_Click({
