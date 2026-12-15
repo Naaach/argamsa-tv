@@ -28,7 +28,7 @@ El usuario habla espanol: responde en espanol, claro y corto.
 
 ## Publicar en GitHub (repo Naaach/argamsa-tv, PUBLICO)
 - Solo con `powershell -ExecutionPolicy Bypass -File scripts/publicar.ps1`: copia una lista cerrada de archivos, cambia IP/usuario/clave por marcadores y escanea. Sin `-Subir` solo prepara y enseña; subir (`-Subir`) solo cuando el usuario lo pida.
-- Nunca `git add`/`push` a mano desde `D:\Media`. Nunca subir: `TV/`, `hls/`, `Temp/`, videos, `scripts/tmdb.json` (clave), `scripts/tmdb-cache/`, `faltan.*`, `pi/info.json`, `pi/img/`, `pi/canales.json`, listas y logs (`*.txt`, `*.csv`), `.impeccable/`.
+- Nunca `git add`/`push` a mano desde `D:\Media`. Nunca subir: `TV/`, `hls/`, `Temp/`, videos, `scripts/claves.json` (todas las claves; tambien el antiguo `tmdb.json`), `scripts/tmdb-cache/`, `faltan.*`, `pi/info.json`, `pi/img/`, `pi/canales.json`, listas y logs (`*.txt`, `*.csv`), `.impeccable/`.
 - No escribas en codigo, docs, tests ni commits de donde salen los videos ni nombres de webs de origen; usa nombres neutros (`[web]`). Si el escaner protesta, arregla el origen, no el escaner.
-- Un archivo nuevo que deba subirse se anade a la lista de `publicar.ps1`. Las claves reales solo viven en `scripts/tmdb.json`; el repo lleva `scripts/tmdb.example.json`.
+- Un archivo nuevo que deba subirse se anade a la lista de `publicar.ps1`. Las claves reales (TMDB, OMDb...) solo viven en `scripts/claves.json`: los scripts las leen de ahi y nunca se escriben en codigo, docs ni chat. El repo lleva `scripts/claves.example.json`; el escaner de `publicar.ps1` rechaza cualquier valor real.
 - `scripts/publicar.palabras.txt` (palabras prohibidas) es solo local: no se sube.

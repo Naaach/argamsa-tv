@@ -39,7 +39,7 @@ function AInfo($series, $meta) {
   $ss = [ordered]@{}; $es = [ordered]@{}
   foreach ($x in $series) {
     $k = Slug $x.carpeta; $m = $meta[$x.carpeta]
-    $ss[$k] = [ordered]@{ nombre = $x.nombre; sinopsis = "$($m.sinopsis)"; anio = "$($m.anio)"; poster = "$($m.poster)" }
+    $ss[$k] = [ordered]@{ nombre = $x.nombre; sinopsis = "$($m.sinopsis)"; anio = "$($m.anio)"; poster = "$($m.poster)"; imdb = $m.imdb }
     foreach ($t in $x.ts) { foreach ($p in $t.eps) {
       $r = "$($p.sinopsis)"; if ($r.Length -gt 200) { $r = $r.Substring(0, 197).TrimEnd() + "..." }
       $es["$k/$($p.id)"] = [ordered]@{ t = "$($p.titulo)"; s = $r } } }
@@ -47,7 +47,7 @@ function AInfo($series, $meta) {
   ConvertTo-Json -InputObject ([ordered]@{ series = $ss; eps = $es }) -Depth 5 -Compress
 }
 
-function AHtml($series, $errores, [string]$fecha) {
+function AHtml($series, $errores, [string]$fecha, $meta = @{}) {
   $T = ($series | Measure-Object tengo -Sum).Sum; $N = ($series | Measure-Object total -Sum).Sum
   $pct = { param($a, $b) if ($b) { [int][Math]::Floor(100 * $a / $b) } else { 0 } }
   $h = New-Object Text.StringBuilder
@@ -104,6 +104,11 @@ function AHtml($series, $errores, [string]$fecha) {
   foreach ($s in $series) {
     $falta = if ($s.faltan.Count) { "faltan $($s.faltan.Count)" } else { "completa" }
     [void]$h.AppendLine("<details><summary><b>$(Esc $s.nombre)</b><span class=""n"">$($s.tengo) / $($s.total) &middot; $falta</span><div class=""bar""><i style=""width:$(& $pct $s.tengo $s.total)%""></i></div></summary><div class=""cuerpo"">")
+    $im = $meta[$s.carpeta].imdb
+    if ($im) {
+      $dif = if ([int]$im.temporadas -and [int]$im.temporadas -ne [int]$im.tmdbTemporadas) { " &middot; <b>temporadas distintas:</b> TMDB $($im.tmdbTemporadas), IMDb $(Esc $im.temporadas)" } else { "" }
+      [void]$h.AppendLine("<p class=""sub"">IMDb $(Esc $im.nota) &middot; $(Esc $im.votos) votos$dif</p>")
+    }
     if (-not $s.faltan.Count) { [void]$h.AppendLine("<p class=""ok"">Completa.</p>") }
     foreach ($t in $s.ts) {
       $ab = if ($t.faltan.Count) { " open" } else { "" }
@@ -138,13 +143,20 @@ if ($Test) {
   if ((AJson @($c) "f") -notmatch '"faltan":\s*\[\s*\]') { throw "faltan vacio mal" }
   $inf = AInfo @($r) @{ X = @{ sinopsis = "s"; anio = "2000"; poster = "/p.jpg" } } | ConvertFrom-Json
   if ($inf.eps.'x/s01e02'.t -ne "Dos" -or $inf.series.x.poster -ne "/p.jpg") { throw "Info mal" }
+  $h2 = AHtml @($r) @() "f" @{ X = @{ imdb = @{ nota = "8.5"; votos = "1,000"; temporadas = "3"; tmdbTemporadas = 1 } } }
+  if ($h2 -notmatch 'IMDb 8.5' -or $h2 -notmatch 'temporadas distintas') { throw "Html imdb mal" }
   $html = AHtml @($r) @(@{ carpeta = "Z&"; msg = "x" }) "f"
   if ($html -notmatch 'S01E01 - Uno &lt;b&gt;' -or $html -match 'Uno <b>' -or $html -notmatch 'Z&amp;') { throw "Html mal" }
   Write-Host "Test OK"; exit 0
 }
 
 # ---- Ejecucion real ----
-$cfg = Get-Content -LiteralPath (Join-Path $PSScriptRoot "tmdb.json") -Raw | ConvertFrom-Json
+# Todas las claves viven en scripts\claves.json (no se sube nunca). Sin la de OMDb todo funciona, solo sin notas de IMDb.
+$kf = Join-Path $PSScriptRoot "claves.json"
+if (-not (Test-Path -LiteralPath $kf)) { throw "Falta scripts\claves.json (copia claves.example.json y pon tus claves)" }
+$claves = Get-Content -LiteralPath $kf -Raw | ConvertFrom-Json
+$cfg = $claves.tmdb
+$omdbKey = "$($claves.omdb.api_key)"; if ($omdbKey -match 'PEGA_AQUI' -or $omdbKey.Length -lt 4) { $omdbKey = "" }
 $cache = Join-Path $PSScriptRoot "tmdb-cache"; New-Item -ItemType Directory -Force $cache | Out-Null
 function Tmdb([string]$ruta) {
   $f = Join-Path $cache (($ruta -replace '[^a-z0-9]+', '-').Trim('-') + ".json")
@@ -153,6 +165,21 @@ function Tmdb([string]$ruta) {
       $wc = New-Object Net.WebClient; $wc.Encoding = [Text.Encoding]::UTF8
       $txt = $wc.DownloadString("https://api.themoviedb.org/3/${ruta}?language=es-ES&api_key=$($cfg.api_key)")
     } catch { $st = ""; if ($_.Exception.Response) { $st = " (HTTP " + [int]$_.Exception.Response.StatusCode + ")" }; throw "fallo la peticion a /$ruta$st" }
+    [IO.File]::WriteAllText($f, $txt, (New-Object Text.UTF8Encoding $false))
+  }
+  [IO.File]::ReadAllText($f, [Text.Encoding]::UTF8) | ConvertFrom-Json
+}
+
+# IMDb a traves de OMDb: nota y votos de la serie (cache 7 dias; la clave no sale en ningun mensaje)
+function Omdb([string]$imdb) {
+  if (-not $omdbKey -or -not $imdb) { return $null }
+  $f = Join-Path $cache "omdb-$imdb.json"
+  if (-not ((Test-Path -LiteralPath $f) -and ((Get-Date) - (Get-Item -LiteralPath $f).LastWriteTime).TotalDays -lt 7)) {
+    try {
+      $wc = New-Object Net.WebClient; $wc.Encoding = [Text.Encoding]::UTF8
+      $txt = $wc.DownloadString("https://www.omdbapi.com/?i=$imdb&apikey=$omdbKey")
+    } catch { Write-Warning "OMDb: fallo la peticion de $imdb"; return $null }
+    if ($txt -notmatch '"Response":"True"') { Write-Warning "OMDb: respuesta sin datos para $imdb (clave o limite diario?)"; return $null }
     [IO.File]::WriteAllText($f, $txt, (New-Object Text.UTF8Encoding $false))
   }
   [IO.File]::ReadAllText($f, [Text.Encoding]::UTF8) | ConvertFrom-Json
@@ -179,18 +206,22 @@ foreach ($p in $mapa.PSObject.Properties) {
         @{ n = [int]$_.order; eps = @($_.episodes | ForEach-Object { @{ e = [int]$_.order + 1; titulo = "$($_.name)"; sinopsis = "$($_.overview)"; fecha = "$($_.air_date)" } }) } })
     }
     $series += Cruce $p.Name $tv.name $tid @($temps) $tengo $hoy
-    $meta[$p.Name] = @{ sinopsis = "$($tv.overview)"; anio = "$($tv.first_air_date)".Split('-')[0]; poster = "" }
+    $meta[$p.Name] = @{ sinopsis = "$($tv.overview)"; anio = "$($tv.first_air_date)".Split('-')[0]; poster = ""; imdb = $null }
+    $ext = Tmdb "tv/$tid/external_ids"
+    $o = Omdb "$($ext.imdb_id)"
+    if ($o -and $o.imdbRating -and $o.imdbRating -ne "N/A") {
+      $meta[$p.Name].imdb = @{ id = "$($ext.imdb_id)"; nota = "$($o.imdbRating)"; votos = "$($o.imdbVotes)"; temporadas = "$($o.totalSeasons)"; tmdbTemporadas = @($temps | Where-Object { $_.n -gt 0 }).Count }
+    }
     if ($tv.poster_path) {
       $img = Join-Path $raiz "pi\img\poster\$(Slug $p.Name).jpg"
       New-Item -ItemType Directory -Force (Split-Path $img) | Out-Null
       if (-not (Test-Path -LiteralPath $img)) { try { (New-Object Net.WebClient).DownloadFile("https://image.tmdb.org/t/p/w342$($tv.poster_path)", $img) } catch {} }
       if (Test-Path -LiteralPath $img) { $meta[$p.Name].poster = "/media/_img/poster/$(Slug $p.Name).jpg" }
-      # icono del canal (96x96) si la serie no tiene uno propio: recorte cuadrado del poster
-      $ico = Join-Path $raiz "pi\img\icono\$(Slug $p.Name).png"
-      if ((Test-Path -LiteralPath $img) -and -not (Test-Path -LiteralPath $ico) -and (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+      # icono del canal: el poster de TMDB entero (154 px), sin recortar
+      $ico = Join-Path $raiz "pi\img\icono\$(Slug $p.Name).jpg"
+      if (-not (Test-Path -LiteralPath $ico)) {
         New-Item -ItemType Directory -Force (Split-Path $ico) | Out-Null
-        & ffmpeg -hide_banner -loglevel error -y -i $img -vf "crop=iw:iw:0:(ih-iw)/2,scale=96:96" $ico
-        if ($LASTEXITCODE -eq 0) { Write-Host "Icono nuevo: pi\img\icono\$(Slug $p.Name).png (subelo a /srv/tv/media/_img/icono/)" }
+        try { (New-Object Net.WebClient).DownloadFile("https://image.tmdb.org/t/p/w154$($tv.poster_path)", $ico); Write-Host "Icono nuevo: pi\img\icono\$(Slug $p.Name).jpg (subelo a /srv/tv/media/_img/icono/)" } catch {}
       }
     }
   } catch { $errores += @{ carpeta = $p.Name; msg = $_.Exception.Message } }
@@ -198,7 +229,7 @@ foreach ($p in $mapa.PSObject.Properties) {
 [IO.File]::WriteAllText((Join-Path $PSScriptRoot "faltan.json"), (AJson $series $fecha), (New-Object Text.UTF8Encoding $false))
 [IO.File]::WriteAllText((Join-Path $raiz "pi\info.json"), (AInfo $series $meta), (New-Object Text.UTF8Encoding $false))
 $out = Join-Path $raiz "docs\faltan.html"
-[IO.File]::WriteAllText($out, (AHtml $series $errores $fecha), (New-Object Text.UTF8Encoding $false))
+[IO.File]::WriteAllText($out, (AHtml $series $errores $fecha $meta), (New-Object Text.UTF8Encoding $false))
 foreach ($s in $series) { "{0,-16} {1,4} / {2,-4} faltan {3}" -f $s.carpeta, $s.tengo, $s.total, $s.faltan.Count }
 foreach ($e in $errores) { "ERROR $($e.carpeta): $($e.msg)" }
 "Listo: scripts\faltan.json, docs\faltan.html y pi\info.json"

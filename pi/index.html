@@ -23,9 +23,10 @@
   #canales button:hover, #menu:hover { background: var(--alto); }
   #canales button:active, #menu:active { background: #2a2d3a; }
   #canales button[aria-pressed="true"] { background: #ffd23f24; }
-  .icono { flex: none; width: 44px; height: 44px; border-radius: 12px; overflow: hidden; background: #3b3f55; box-shadow: 0 0 0 2px transparent; }
+  .icono { flex: none; width: 44px; height: 66px; border-radius: 10px; overflow: hidden; background: #3b3f55; box-shadow: 0 0 0 2px transparent; }
   [aria-pressed="true"] .icono { box-shadow: 0 0 0 2px var(--amarillo); }
   .icono img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .icono img.cuadrado { object-fit: contain; background: #fff; }
   .texto { flex: 1; min-width: 0; white-space: nowrap; }
   .texto b, .texto small { display: block; overflow: hidden; text-overflow: ellipsis; }
   .texto b { font-weight: 600; }
@@ -62,6 +63,7 @@
   #ahora .datos { min-width: 0; flex: 1; }
   #ahora h2 { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
   #ahora h2 span { margin-left: 8px; color: var(--amarillo); font-variant-numeric: tabular-nums; font-size: .9rem; }
+  #ahora h2 .imdb { color: var(--suave); font-size: .8rem; }
   #ahora .tit { margin: 2px 0 0; font-weight: 600; text-wrap: balance; }
   #ahora .sin { margin: 4px 0 0; color: var(--suave); max-width: 70ch; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   #ahora .sig { margin: 8px 0 0; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .3s; }
@@ -214,7 +216,7 @@ function cuando(id, t) {
 }
 function datos(key) {
   const [serie, ep] = key.split("/"), e = info.eps[key] || {}, s = info.series[serie] || {};
-  return { serie: nombreSerie(serie), num: ep.toUpperCase(), titulo: e.t || "", sinopsis: e.s || "", poster: s.poster || "" };
+  return { serie: nombreSerie(serie), num: ep.toUpperCase(), titulo: e.t || "", sinopsis: e.s || "", poster: s.poster || "", nota: s.imdb ? s.imdb.nota : "" };
 }
 function poner(w, src) {
   w.hidden = !src;
@@ -227,7 +229,7 @@ const set = (el, txt) => { if (el.textContent !== txt) el.textContent = txt; };
 const hhmm = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 const ahoraEl = document.getElementById("ahora"), luego = document.getElementById("luego");
-let marca = "";
+let marca = "", nota = "";
 function pintar(forzar) {
   const t = Date.now() - RETRASO;
   // texto pequeno de cada canal
@@ -242,7 +244,9 @@ function pintar(forzar) {
   const d = datos(w.ahora.key), clave = actual + w.ahora.key;
   if (clave !== marca || forzar) {
     marca = clave; ahoraEl.hidden = false;
+    nota = d.nota;
     const h2 = ahoraEl.querySelector("h2"); h2.textContent = d.serie; const n = document.createElement("span"); n.textContent = d.num; h2.append(n);
+    if (nota) { const r = document.createElement("span"); r.className = "imdb"; r.textContent = "IMDb " + nota; h2.append(r); }
     set(ahoraEl.querySelector(".tit"), d.titulo); ahoraEl.querySelector(".tit").hidden = !d.titulo;
     set(ahoraEl.querySelector(".sin"), d.sinopsis); ahoraEl.querySelector(".sin").hidden = !d.sinopsis;
     poner(ahoraEl.querySelector(".pos"), d.poster);
@@ -263,7 +267,10 @@ Promise.all([fetch("/canales.json").then(r => r.json()), cargarInfo()]).then(([l
   for (const c of l) {
     const b = document.createElement("button"), icono = document.createElement("span"), texto = document.createElement("span"), img = new Image();
     b.dataset.id = c.id; b.title = c.nombre; icono.className = "icono"; texto.className = "texto";
-    img.alt = ""; img.onerror = () => img.remove(); img.src = "/media/_img/icono/" + c.id + ".png";
+    // el icono es el poster de TMDB entero; si no hay (canal mezclado), el png propio
+    img.alt = ""; img.onload = () => img.classList.toggle("cuadrado", img.naturalWidth === img.naturalHeight);
+    img.onerror = () => { if (img.src.endsWith(".jpg")) img.src = "/media/_img/icono/" + c.id + ".png"; else img.remove(); };
+    img.src = "/media/_img/icono/" + c.id + ".jpg";
     icono.append(img);
     texto.append(document.createElement("b"), document.createElement("small"));
     texto.firstChild.textContent = c.nombre;

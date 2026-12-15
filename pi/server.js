@@ -134,8 +134,9 @@ function media(ch, st) {
 
 function m3u(st, host) {
   let o = '#EXTM3U x-tvg-url="http://' + host + '/guia.xml"\n';
+  const inf = loadInfo().obj.series || {};
   for (const [id, ch] of Object.entries(st.canales))
-    o += '#EXTINF:-1 tvg-id="' + id + '" tvg-name="' + esc(ch.nombre) + '" tvg-logo="http://' + host + '/media/_img/' + id + '.jpg" group-title="Argamasa TV",' + ch.nombre + "\nhttp://" + host + "/canal/" + id + ".m3u8\n";
+    o += '#EXTINF:-1 tvg-id="' + id + '" tvg-name="' + esc(ch.nombre) + '" tvg-logo="http://' + host + esc((inf[id] && inf[id].poster) || "/media/_img/" + id + ".jpg") + '" group-title="Argamasa TV",' + ch.nombre + "\nhttp://" + host + "/canal/" + id + ".m3u8\n";
   return o;
 }
 

@@ -43,6 +43,7 @@ async function now() {
     assert(g.includes('channel="a"><title lang="es">Serie &lt;A&gt;</title><sub-title lang="es">S01E10 - Piloto</sub-title><desc lang="es">Sinopsis &amp; mas</desc><icon src="http://127.0.0.1:' + port + '/media/_img/poster/a.jpg"/>'), "guia sin datos");
     assert(g.includes('<episode-num system="canal-tv">a/s01e10</episode-num>') && g.includes("<title lang=\"es\">b S01E1"), "guia mal");
     assert((await get("/info.json")).includes("Piloto"));
+    assert((await get("/playlist.m3u")).includes('tvg-id="a" tvg-name="a" tvg-logo="http://127.0.0.1:' + port + '/media/_img/poster/a.jpg"') && (await get("/playlist.m3u")).includes('tvg-id="c" tvg-name="c" tvg-logo="http://127.0.0.1:' + port + '/media/_img/c.jpg"'), "logos IPTV mal");
     console.log("Test OK");
   } finally { srv.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
 })();

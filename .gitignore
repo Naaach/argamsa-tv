@@ -5,6 +5,7 @@ Temp/
 *.mkv
 *.mp4
 *.ts
+scripts/claves.json
 scripts/tmdb.json
 scripts/tmdb-cache/
 scripts/faltan.json

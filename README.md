@@ -10,7 +10,7 @@ Un PC con Windows convierte series propias a HLS y las envia a una Raspberry Pi,
 ## Antes de usarlo
 
 - Este repo lleva marcadores (`TU_USUARIO`, `IP_DE_LA_PI`, `clave-pi`): cambialos por los tuyos en `scripts/tv.ps1` y en la documentacion.
-- Copia `scripts/tmdb.example.json` a `scripts/tmdb.json` y pon tu clave de TMDB. Ese archivo no se sube nunca.
+- Copia `scripts/claves.example.json` a `scripts/claves.json` y pon tus claves (TMDB; OMDb es opcional y da las notas de IMDb). Ese archivo no se sube nunca.
 - No incluye videos, claves ni datos generados.
 
 Si trabajas con un agente, lee primero `AGENTS.md`.

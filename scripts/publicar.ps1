@@ -13,7 +13,7 @@ $raiz = Split-Path $PSScriptRoot
 
 # Lo unico que se publica. Un archivo nuevo que deba subirse se anade AQUI; nada mas entra.
 $lista = @("README.md", "AGENTS.md", "CLAUDE.md", "start.bat",
-  "scripts\app.ps1", "scripts\tv.ps1", "scripts\faltan.ps1", "scripts\formato.ps1", "scripts\publicar.ps1", "scripts\series.json", "scripts\tmdb.example.json",
+  "scripts\app.ps1", "scripts\tv.ps1", "scripts\faltan.ps1", "scripts\formato.ps1", "scripts\publicar.ps1", "scripts\series.json", "scripts\claves.example.json",
   "docs\plantilla.html", "docs\documentacion.html", "docs\generar.ps1",
   "pi\server.js", "pi\index.html", "pi\test.js", "pi\nginx-tv.conf", "pi\canal-tv.service")
 
@@ -30,18 +30,32 @@ function Prohibido([string]$t, [string[]]$palabras) {
   foreach ($p in $pat) { if ($p -and $t -match "(?i)$p") { $p } }
 }
 
+# Los valores reales de las claves (claves.json y el antiguo tmdb.json) tampoco pueden aparecer en ningun sitio
+function Secretos([string[]]$archivos) {
+  foreach ($a in $archivos) {
+    if (-not (Test-Path -LiteralPath $a)) { continue }
+    foreach ($m in [regex]::Matches((Get-Content -LiteralPath $a -Raw), ':\s*"([^"]{6,})"')) {
+      if ($m.Groups[1].Value -notmatch 'PEGA_AQUI') { [regex]::Escape($m.Groups[1].Value) }
+    }
+  }
+}
+
 if ($Test) {
   if ((Marcar ('ssh nach' + 'o@IP_DE_LA_PI -i ~/.ssh/satel' + 'ite')) -ne 'ssh TU_USUARIO@IP_DE_LA_PI -i ~/.ssh/clave-pi') { throw "Marcar mal" }
   if (@(Prohibido ('clave ' + ('ab12' * 8)) @()).Count -ne 1) { throw "Prohibido: clave" }
   if (@(Prohibido 'texto normal de la serie' @('prohibida')).Count -ne 0) { throw "Prohibido: falso positivo" }
   if (@(Prohibido 'una palabra Prohibida' @('prohibida')).Count -ne 1) { throw "Prohibido: palabras" }
+  $tmp = Join-Path $env:TEMP ("claves-test-" + [guid]::NewGuid() + ".json")
+  Set-Content -LiteralPath $tmp -Value '{ "x": { "api_key": "Zq9-secreto-123", "otra": "PEGA_AQUI_LA_CLAVE" } }'
+  $sec = @(Secretos @($tmp)); Remove-Item -LiteralPath $tmp
+  if ($sec.Count -ne 1 -or @(Prohibido 'mi clave Zq9-secreto-123 aqui' $sec).Count -ne 1) { throw "Secretos mal" }
   foreach ($f in $lista) { if (-not (Test-Path -LiteralPath (Join-Path $raiz $f))) { throw "Falta en la lista: $f" } }
   Write-Host "Test OK"; exit 0
 }
 
 $pf = Join-Path $PSScriptRoot "publicar.palabras.txt"
 if (-not (Test-Path -LiteralPath $pf)) { throw "Falta scripts\publicar.palabras.txt (lista local de palabras prohibidas); sin ella no se publica." }
-$palabras = @(Get-Content -LiteralPath $pf | Where-Object { $_.Trim() })
+$palabras = @(Get-Content -LiteralPath $pf | Where-Object { $_.Trim() }) + @(Secretos @((Join-Path $PSScriptRoot "claves.json"), (Join-Path $PSScriptRoot "tmdb.json")))
 
 if (Test-Path -LiteralPath (Join-Path $Repo ".git")) { git -C $Repo pull --ff-only -q } else { git clone -q $Url $Repo }
 if ($LASTEXITCODE -ne 0) { throw "git fallo preparando $Repo" }
@@ -61,7 +75,7 @@ foreach ($f in $lista) {
 }
 if ($total -gt 5MB) { $mal += "Total mayor de 5 MB" }
 # Red de seguridad por si alguien clona y copia a mano
-[IO.File]::WriteAllText((Join-Path $Repo ".gitignore"), "TV/`nhls/`nTemp/`n*.avi`n*.mkv`n*.mp4`n*.ts`nscripts/tmdb.json`nscripts/tmdb-cache/`nscripts/faltan.json`ndocs/faltan.html`nscripts/*.txt`nscripts/*.csv`npi/info.json`npi/canales.json`npi/img/`n.impeccable/`n", $utf8)
+[IO.File]::WriteAllText((Join-Path $Repo ".gitignore"), "TV/`nhls/`nTemp/`n*.avi`n*.mkv`n*.mp4`n*.ts`nscripts/claves.json`nscripts/tmdb.json`nscripts/tmdb-cache/`nscripts/faltan.json`ndocs/faltan.html`nscripts/*.txt`nscripts/*.csv`npi/info.json`npi/canales.json`npi/img/`n.impeccable/`n", $utf8)
 
 if ($mal.Count) { $mal | ForEach-Object { Write-Warning $_ }; throw "NO se publica: arregla el ORIGEN (no el escaner) y repite." }
 git -C $Repo add -A
