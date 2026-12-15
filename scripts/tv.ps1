@@ -13,6 +13,7 @@ param(
   [switch]$Subir,      # ventana de subida: la abre sola la ventana principal
   [switch]$Todo,       # sin preguntas: ordena, convierte todo y vigila (lo usa app.ps1)
   [switch]$SinSubida,  # no abrir la ventana de subida (la lanza app.ps1)
+  [switch]$Enlazar,    # deja enlaces en las rutas originales de lo ya movido (usa renombrados.csv) y sale
   [switch]$Test
 )
 $exts = ".mkv",".mp4",".avi",".m4v",".mov"
@@ -56,10 +57,14 @@ function PlanOrden([string]$root) {
   $man = @{}; $mf = Join-Path $root 'manual.csv'
   if (Test-Path -LiteralPath $mf) { foreach ($r in Import-Csv -LiteralPath $mf -Encoding UTF8) {
     $m = EpId "$($r.Id)"; if ($m -match '^s\d\de\d+$') { $man[$r.Archivo] = $m } } }
+  # enlaces.csv: rutas originales que Ordenar dejo como enlace (el cliente de intercambio sigue viendolas); no son videos nuevos
+  $enl = @{}; $ef = Join-Path $root 'enlaces.csv'
+  if (Test-Path -LiteralPath $ef) { foreach ($r in Import-Csv -LiteralPath $ef -Encoding UTF8) { $enl[$r.Original] = $true } }
   foreach ($s in (Get-ChildItem -LiteralPath $root -Directory | Sort-Object Name)) {
     # los ya ordenados van primero: si hay un repetido, se queda fuera el nuevo
     foreach ($f in (Get-ChildItem -LiteralPath $s.FullName -File -Recurse | Where-Object { $exts -contains $_.Extension.ToLower() } |
                     Sort-Object @{e={ $_.BaseName -notmatch ' - S\d\dE\d\d+$' }}, FullName)) {
+      if ($enl[$f.FullName.Substring($base.Length + 1)] -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
       # a veces el archivo trae mal el numero: manda el de la carpeta [Cap.802]
       $nom = if ($f.BaseName -notmatch ' - S\d\dE\d\d+$' -and $f.Directory.Name -match '(?i)cap\.\d{3,4}\]') { $f.Directory.Name } else { $f.BaseName }
       $id = EpId $nom; $a = $null
@@ -89,6 +94,35 @@ function Pendientes($plan, [string]$root) {
   Write-Host "$($nuevos.Count) videos sin identificar. Rellena la columna Id (ej. S08E02) en $mf" -ForegroundColor Yellow
 }
 
+# Deja en la ruta original un enlace hacia el archivo ya ordenado, para que el cliente de intercambio siga encontrandolo con su nombre de siempre.
+# Primero enlace duro (sin permisos de administrador y sin gastar espacio; mismo disco); si no, simbolico (pide administrador o modo desarrollador).
+function Enlazar([string]$original, [string]$nuevo, [string]$root) {
+  if (Test-Path -LiteralPath $original) { return $false }
+  $base = (Get-Item -LiteralPath $root).FullName.TrimEnd('\')
+  try {
+    New-Item -ItemType Directory -Force (Split-Path $original) -ErrorAction Stop | Out-Null
+    try { New-Item -ItemType HardLink -Path $original -Target $nuevo -ErrorAction Stop | Out-Null; $tipo = "duro" }
+    catch { New-Item -ItemType SymbolicLink -Path $original -Target $nuevo -ErrorAction Stop | Out-Null; $tipo = "simbolico" }
+  } catch { Write-Warning "No pude dejar el enlace en: $original"; return $false }
+  [pscustomobject]@{ Original = $original.Substring($base.Length + 1); Nuevo = $nuevo.Substring($base.Length + 1); Tipo = $tipo } |
+    Export-Csv -LiteralPath (Join-Path $root 'enlaces.csv') -Append -NoTypeInformation -Encoding UTF8
+  return $true
+}
+
+# Enlaces para todo lo que ya se movio antes (renombrados.csv); sigue las cadenas A->B->C hasta el archivo que existe
+function EnlazarAntiguos([string]$root, [string]$csv) {
+  $mapa = @{}; $n = 0
+  foreach ($r in Import-Csv -LiteralPath $csv -Encoding UTF8) { $mapa[$r.Antes] = $r.Despues }
+  $medios = @{}; foreach ($x in $mapa.Values) { $medios[$x] = $true }   # un paso intermedio (A->B->C) no era un nombre original: no lleva enlace
+  foreach ($a in @($mapa.Keys)) {
+    if ($medios[$a]) { continue }
+    $d = $mapa[$a]; $v = 0
+    while (-not (Test-Path -LiteralPath $d) -and $mapa.ContainsKey($d) -and $v++ -lt 10) { $d = $mapa[$d] }
+    if ((Test-Path -LiteralPath $d) -and $a.StartsWith($root) -and (Enlazar $a $d $root)) { $n++ }
+  }
+  return $n
+}
+
 # Mueve sin sobrescribir nunca y apunta cada cambio en $log
 function Ordenar($plan, [string]$root, [string]$log) {
   foreach ($p in $plan) {
@@ -99,6 +133,7 @@ function Ordenar($plan, [string]$root, [string]$log) {
       Move-Item -LiteralPath $p.De -Destination $p.A -ErrorAction Stop
     } catch { Write-Warning "No se pudo mover (en uso?): $($p.De)"; continue }
     [pscustomobject]@{ Antes = $p.De; Despues = $p.A } | Export-Csv -LiteralPath $log -Append -NoTypeInformation -Encoding UTF8
+    [void](Enlazar $p.De $p.A $root)
     $p.De = $p.A
   }
   # solo se borran carpetas totalmente vacias
@@ -261,9 +296,18 @@ if ($Test) {
   Set-Content -LiteralPath "$d\Serie\carpeta [x]\nota.txt" x
   $plan = @(PlanOrden $d); Ordenar $plan $d "$d\log.csv"
   $ok = (Test-Path "$d\Serie\Temporada 09\Serie - S09E01.avi") -and @($plan | Where-Object Motivo -like 'repetido*').Count -eq 1 -and
-        (Test-Path -LiteralPath "$d\Serie\carpeta [x]\nota.txt") -and @(PlanOrden $d | Where-Object { $_.A -and $_.A -ne $_.De }).Count -eq 0
+        (Test-Path -LiteralPath "$d\Serie\carpeta [x]\nota.txt") -and @(PlanOrden $d | Where-Object { $_.A -and $_.A -ne $_.De }).Count -eq 0 -and
+        (Test-Path -LiteralPath "$d\Serie\carpeta [x]\a Cap.901.AVI") -and (Get-Content -LiteralPath "$d\Serie\carpeta [x]\a Cap.901.AVI") -eq "a" -and @(PlanOrden $d | Where-Object Motivo -like "repetido*").Count -eq 1
   Remove-Item -LiteralPath $d -Recurse -Force
   if (-not $ok) { throw "Ordenar mal" }
+  $d = Join-Path $env:TEMP ("tv-test-" + [guid]::NewGuid()); $d = (New-Item -ItemType Directory -Force $d).FullName
+  New-Item -ItemType Directory -Force "$d\S\orig [x]" | Out-Null; New-Item -ItemType Directory -Force "$d\S\Temporada 01" | Out-Null
+  Set-Content -LiteralPath "$d\S\Temporada 01\S - S01E02.avi" dos
+  @([pscustomobject]@{ Antes = "$d\S\orig [x]\v.avi"; Despues = "$d\S\medio.avi" }, [pscustomobject]@{ Antes = "$d\S\medio.avi"; Despues = "$d\S\Temporada 01\S - S01E02.avi" }) | Export-Csv -LiteralPath "$d\r.csv" -NoTypeInformation -Encoding UTF8
+  $n = EnlazarAntiguos $d "$d\r.csv"
+  $ok = $n -eq 1 -and (Get-Content -LiteralPath "$d\S\orig [x]\v.avi") -eq "dos" -and -not (Test-Path -LiteralPath "$d\S\medio.avi") -and @(PlanOrden $d | Where-Object { $_.A -and $_.A -ne $_.De }).Count -eq 0
+  Remove-Item -LiteralPath $d -Recurse -Force
+  if (-not $ok) { throw "EnlazarAntiguos mal" }
   $d = Join-Path $env:TEMP ("tv-test-" + [guid]::NewGuid())
   New-Item -ItemType Directory -Force "$d\Serie\raro" | Out-Null
   Set-Content -LiteralPath "$d\Serie\raro\sin numero.avi" x
@@ -326,6 +370,11 @@ if ($Test) {
   Remove-Item -LiteralPath $d -Recurse -Force
   if (-not $ok) { throw "Panoramico mal: $anchos" }
   Write-Host "Test OK"; exit 0
+}
+
+if ($Enlazar) {
+  $n = EnlazarAntiguos (Get-Item -LiteralPath $Source).FullName.TrimEnd('\') (Join-Path $PSScriptRoot "renombrados.csv")
+  Write-Host "Enlaces creados en las rutas originales: $n (registro: TV\enlaces.csv)"; exit 0
 }
 
 foreach ($t in "ffmpeg","ffprobe","ssh","scp") {

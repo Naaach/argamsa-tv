@@ -59,6 +59,7 @@ hls\ conversion temporal  -- scp -->  nginx :80 -> server.js :3000  ->  tele / m
 <li>La Pi manda: un capitulo esta enviado si tiene todos sus trozos alli y figura en el catalogo.</li>
 <li>Temporada y capitulo salen del nombre del archivo: <code>S10E13</code>, <code>9x03</code>, <code>Cap.901</code>, <code>S1014</code>, <code>402_titulo</code>, <code>Futu804 [web]</code>, <code>PFami1315 [web]</code>. Si el archivo no esta ya ordenado y su carpeta lleva <code>[Cap.802]</code>, manda el numero de la carpeta (a veces el archivo trae mal el numero).</li>
 <li>Los videos que no encajan (sin numero o repetidos) se apuntan solos en <code>TV\manual.csv</code> con la columna <code>Id</code> vacia. Escribe ahi el capitulo correcto (<code>S08E02</code>, <code>8x02</code>...) y en la siguiente pasada se ordena con ese numero. Id vacio = no se hace nada.</li>
+<li>Al ordenar, en la ruta y el nombre <b>originales</b> se deja un enlace duro al archivo ya ordenado (registro: <code>TV\enlaces.csv</code>). Asi cualquier programa que siga usando la ruta de siempre (por ejemplo para compartir el archivo) lo sigue encontrando, y no ocupa espacio extra. Es un enlace duro y no simbolico porque no pide permisos de administrador; solo funciona dentro del mismo disco. Para lo que ya se movio antes: <code>tv.ps1 -Enlazar</code> (lee <code>scripts/renombrados.csv</code>). Esos enlaces no cuentan como videos nuevos ni repetidos. Si borras uno de los dos nombres, el otro sigue ahi.</li>
 <li>Lo que falta de cada serie: <code>scripts/faltan.ps1</code> cruza <code>TV\</code> con TMDB y genera <code>docs/faltan.html</code> (checks por temporada y lista de capitulos que faltan) y <code>scripts/faltan.json</code>. Necesita <code>scripts/claves.json</code> (todas las claves: <code>tmdb</code> y <code>omdb</code>; se copia de <code>claves.example.json</code> y no se sube a ningun sitio; sin la de OMDb funciona igual, solo sin la nota de IMDb) y <code>scripts/series.json</code> (carpeta de <code>TV\</code> -> id de TMDB; para una serie nueva, anade su linea). La app lo muestra en la vista <b>Mis series</b> (boton Actualizar, y Ver lo que falta abre el HTML). Las respuestas se guardan en <code>scripts/tmdb-cache/</code> (24 h TMDB, 7 dias OMDb). Los iconos de los canales son el poster entero de TMDB (<code>pi/img/icono/serie.jpg</code>); la lista IPTV usa tambien el poster como logo. Con OMDb, el informe y el panel de la web muestran la nota de IMDb de cada serie y avisan si el numero de temporadas no coincide con TMDB.</li>
 <li>Los repetidos y los nombres sin numero no se envian; salen como aviso.</li>
 <li>El nombre de la carpeta de la serie es su identificador en el canal (<code>TheSimpsons</code> pasa a <code>thesimpsons</code>). No lo cambies despues de enviar.</li>
@@ -180,6 +181,7 @@ start &quot;&quot; powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy By
   [switch]$Subir,      # ventana de subida: la abre sola la ventana principal
   [switch]$Todo,       # sin preguntas: ordena, convierte todo y vigila (lo usa app.ps1)
   [switch]$SinSubida,  # no abrir la ventana de subida (la lanza app.ps1)
+  [switch]$Enlazar,    # deja enlaces en las rutas originales de lo ya movido (usa renombrados.csv) y sale
   [switch]$Test
 )
 $exts = &quot;.mkv&quot;,&quot;.mp4&quot;,&quot;.avi&quot;,&quot;.m4v&quot;,&quot;.mov&quot;
@@ -223,10 +225,14 @@ function PlanOrden([string]$root) {
   $man = @{}; $mf = Join-Path $root &#39;manual.csv&#39;
   if (Test-Path -LiteralPath $mf) { foreach ($r in Import-Csv -LiteralPath $mf -Encoding UTF8) {
     $m = EpId &quot;$($r.Id)&quot;; if ($m -match &#39;^s\d\de\d+$&#39;) { $man[$r.Archivo] = $m } } }
+  # enlaces.csv: rutas originales que Ordenar dejo como enlace (el cliente de intercambio sigue viendolas); no son videos nuevos
+  $enl = @{}; $ef = Join-Path $root &#39;enlaces.csv&#39;
+  if (Test-Path -LiteralPath $ef) { foreach ($r in Import-Csv -LiteralPath $ef -Encoding UTF8) { $enl[$r.Original] = $true } }
   foreach ($s in (Get-ChildItem -LiteralPath $root -Directory | Sort-Object Name)) {
     # los ya ordenados van primero: si hay un repetido, se queda fuera el nuevo
     foreach ($f in (Get-ChildItem -LiteralPath $s.FullName -File -Recurse | Where-Object { $exts -contains $_.Extension.ToLower() } |
                     Sort-Object @{e={ $_.BaseName -notmatch &#39; - S\d\dE\d\d+$&#39; }}, FullName)) {
+      if ($enl[$f.FullName.Substring($base.Length + 1)] -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
       # a veces el archivo trae mal el numero: manda el de la carpeta [Cap.802]
       $nom = if ($f.BaseName -notmatch &#39; - S\d\dE\d\d+$&#39; -and $f.Directory.Name -match &#39;(?i)cap\.\d{3,4}\]&#39;) { $f.Directory.Name } else { $f.BaseName }
       $id = EpId $nom; $a = $null
@@ -256,6 +262,35 @@ function Pendientes($plan, [string]$root) {
   Write-Host &quot;$($nuevos.Count) videos sin identificar. Rellena la columna Id (ej. S08E02) en $mf&quot; -ForegroundColor Yellow
 }
 
+# Deja en la ruta original un enlace hacia el archivo ya ordenado, para que el cliente de intercambio siga encontrandolo con su nombre de siempre.
+# Primero enlace duro (sin permisos de administrador y sin gastar espacio; mismo disco); si no, simbolico (pide administrador o modo desarrollador).
+function Enlazar([string]$original, [string]$nuevo, [string]$root) {
+  if (Test-Path -LiteralPath $original) { return $false }
+  $base = (Get-Item -LiteralPath $root).FullName.TrimEnd(&#39;\&#39;)
+  try {
+    New-Item -ItemType Directory -Force (Split-Path $original) -ErrorAction Stop | Out-Null
+    try { New-Item -ItemType HardLink -Path $original -Target $nuevo -ErrorAction Stop | Out-Null; $tipo = &quot;duro&quot; }
+    catch { New-Item -ItemType SymbolicLink -Path $original -Target $nuevo -ErrorAction Stop | Out-Null; $tipo = &quot;simbolico&quot; }
+  } catch { Write-Warning &quot;No pude dejar el enlace en: $original&quot;; return $false }
+  [pscustomobject]@{ Original = $original.Substring($base.Length + 1); Nuevo = $nuevo.Substring($base.Length + 1); Tipo = $tipo } |
+    Export-Csv -LiteralPath (Join-Path $root &#39;enlaces.csv&#39;) -Append -NoTypeInformation -Encoding UTF8
+  return $true
+}
+
+# Enlaces para todo lo que ya se movio antes (renombrados.csv); sigue las cadenas A-&gt;B-&gt;C hasta el archivo que existe
+function EnlazarAntiguos([string]$root, [string]$csv) {
+  $mapa = @{}; $n = 0
+  foreach ($r in Import-Csv -LiteralPath $csv -Encoding UTF8) { $mapa[$r.Antes] = $r.Despues }
+  $medios = @{}; foreach ($x in $mapa.Values) { $medios[$x] = $true }   # un paso intermedio (A-&gt;B-&gt;C) no era un nombre original: no lleva enlace
+  foreach ($a in @($mapa.Keys)) {
+    if ($medios[$a]) { continue }
+    $d = $mapa[$a]; $v = 0
+    while (-not (Test-Path -LiteralPath $d) -and $mapa.ContainsKey($d) -and $v++ -lt 10) { $d = $mapa[$d] }
+    if ((Test-Path -LiteralPath $d) -and $a.StartsWith($root) -and (Enlazar $a $d $root)) { $n++ }
+  }
+  return $n
+}
+
 # Mueve sin sobrescribir nunca y apunta cada cambio en $log
 function Ordenar($plan, [string]$root, [string]$log) {
   foreach ($p in $plan) {
@@ -266,6 +301,7 @@ function Ordenar($plan, [string]$root, [string]$log) {
       Move-Item -LiteralPath $p.De -Destination $p.A -ErrorAction Stop
     } catch { Write-Warning &quot;No se pudo mover (en uso?): $($p.De)&quot;; continue }
     [pscustomobject]@{ Antes = $p.De; Despues = $p.A } | Export-Csv -LiteralPath $log -Append -NoTypeInformation -Encoding UTF8
+    [void](Enlazar $p.De $p.A $root)
     $p.De = $p.A
   }
   # solo se borran carpetas totalmente vacias
@@ -428,9 +464,18 @@ if ($Test) {
   Set-Content -LiteralPath &quot;$d\Serie\carpeta [x]\nota.txt&quot; x
   $plan = @(PlanOrden $d); Ordenar $plan $d &quot;$d\log.csv&quot;
   $ok = (Test-Path &quot;$d\Serie\Temporada 09\Serie - S09E01.avi&quot;) -and @($plan | Where-Object Motivo -like &#39;repetido*&#39;).Count -eq 1 -and
-        (Test-Path -LiteralPath &quot;$d\Serie\carpeta [x]\nota.txt&quot;) -and @(PlanOrden $d | Where-Object { $_.A -and $_.A -ne $_.De }).Count -eq 0
+        (Test-Path -LiteralPath &quot;$d\Serie\carpeta [x]\nota.txt&quot;) -and @(PlanOrden $d | Where-Object { $_.A -and $_.A -ne $_.De }).Count -eq 0 -and
+        (Test-Path -LiteralPath &quot;$d\Serie\carpeta [x]\a Cap.901.AVI&quot;) -and (Get-Content -LiteralPath &quot;$d\Serie\carpeta [x]\a Cap.901.AVI&quot;) -eq &quot;a&quot; -and @(PlanOrden $d | Where-Object Motivo -like &quot;repetido*&quot;).Count -eq 1
   Remove-Item -LiteralPath $d -Recurse -Force
   if (-not $ok) { throw &quot;Ordenar mal&quot; }
+  $d = Join-Path $env:TEMP (&quot;tv-test-&quot; + [guid]::NewGuid()); $d = (New-Item -ItemType Directory -Force $d).FullName
+  New-Item -ItemType Directory -Force &quot;$d\S\orig [x]&quot; | Out-Null; New-Item -ItemType Directory -Force &quot;$d\S\Temporada 01&quot; | Out-Null
+  Set-Content -LiteralPath &quot;$d\S\Temporada 01\S - S01E02.avi&quot; dos
+  @([pscustomobject]@{ Antes = &quot;$d\S\orig [x]\v.avi&quot;; Despues = &quot;$d\S\medio.avi&quot; }, [pscustomobject]@{ Antes = &quot;$d\S\medio.avi&quot;; Despues = &quot;$d\S\Temporada 01\S - S01E02.avi&quot; }) | Export-Csv -LiteralPath &quot;$d\r.csv&quot; -NoTypeInformation -Encoding UTF8
+  $n = EnlazarAntiguos $d &quot;$d\r.csv&quot;
+  $ok = $n -eq 1 -and (Get-Content -LiteralPath &quot;$d\S\orig [x]\v.avi&quot;) -eq &quot;dos&quot; -and -not (Test-Path -LiteralPath &quot;$d\S\medio.avi&quot;) -and @(PlanOrden $d | Where-Object { $_.A -and $_.A -ne $_.De }).Count -eq 0
+  Remove-Item -LiteralPath $d -Recurse -Force
+  if (-not $ok) { throw &quot;EnlazarAntiguos mal&quot; }
   $d = Join-Path $env:TEMP (&quot;tv-test-&quot; + [guid]::NewGuid())
   New-Item -ItemType Directory -Force &quot;$d\Serie\raro&quot; | Out-Null
   Set-Content -LiteralPath &quot;$d\Serie\raro\sin numero.avi&quot; x
@@ -493,6 +538,11 @@ if ($Test) {
   Remove-Item -LiteralPath $d -Recurse -Force
   if (-not $ok) { throw &quot;Panoramico mal: $anchos&quot; }
   Write-Host &quot;Test OK&quot;; exit 0
+}
+
+if ($Enlazar) {
+  $n = EnlazarAntiguos (Get-Item -LiteralPath $Source).FullName.TrimEnd(&#39;\&#39;) (Join-Path $PSScriptRoot &quot;renombrados.csv&quot;)
+  Write-Host &quot;Enlaces creados en las rutas originales: $n (registro: TV\enlaces.csv)&quot;; exit 0
 }
 
 foreach ($t in &quot;ffmpeg&quot;,&quot;ffprobe&quot;,&quot;ssh&quot;,&quot;scp&quot;) {

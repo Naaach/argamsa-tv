@@ -15,6 +15,7 @@ El usuario habla espanol: responde en espanol, claro y corto.
 - Pregunta antes de cambiar o borrar algo en la Pi.
 - No cambies el id `serie/sXXeYY` ni el formato de `catalogo.json`: los usa `server.js`.
 - `tv.ps1` es para Windows PowerShell 5.1 y solo ASCII (sin tildes). `ssh` siempre con `-n`.
+- Al ordenar, `Ordenar` deja un enlace duro en la ruta original de cada video (`TV/enlaces.csv`) para que lo que ya apunta a esa ruta siga funcionando. No borres esos enlaces ni los trates como videos nuevos (`PlanOrden` ya los salta).
 - `pi/canales.json` es una foto: el bueno es el de la Pi. No lo subas encima sin mirar.
 
 ## Despues de cada cambio
