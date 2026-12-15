@@ -79,13 +79,16 @@
   #luego { position: absolute; top: 16px; right: 16px; max-width: min(320px, calc(100% - 32px)); display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; border-radius: 14px; background: #0b0c11e6; box-shadow: 0 6px 20px #0008; pointer-events: none;
            opacity: 0; transform: translateY(-8px); transition: opacity .4s, transform .5s var(--curva); }
   #luego.ver { opacity: 1; transform: none; }
-  #luego img { width: 36px; height: 54px; border-radius: 6px; object-fit: cover; background: #3b3f55; }
+  #luego .pos { flex: none; width: 36px; height: 54px; border-radius: 6px; }
   #luego small { display: block; color: var(--amarillo); font-weight: 600; }
   #luego b, #luego span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #luego span { color: var(--suave); }
 
   #ahora { flex: none; display: flex; gap: 14px; padding: 12px 16px 14px; background: var(--panel); min-height: 96px; }
-  #ahora img { flex: none; width: 56px; height: 84px; border-radius: 10px; object-fit: cover; background: #3b3f55; }
+  #ahora .pos { flex: none; width: 56px; height: 84px; border-radius: 10px; }
+  .pos { overflow: hidden; background: #3b3f55; }
+  .pos img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .pos[hidden] { display: none; }
   #ahora .datos { min-width: 0; flex: 1; }
   #ahora h2 { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
   #ahora h2 span { margin-left: 8px; color: var(--amarillo); font-variant-numeric: tabular-nums; font-size: .9rem; }
@@ -108,7 +111,7 @@
     .tele { order: -1; flex: none; width: 100%; }
     .pantalla { flex: none; aspect-ratio: 16 / 9; }
     #ahora { padding: 10px 12px 12px; min-height: 0; }
-    #ahora img { width: 44px; height: 66px; }
+    #ahora .pos { width: 44px; height: 66px; }
     nav, nav.plegado { flex: 1; min-height: 0; width: 100%; height: auto; }
     .logo { height: 64px; padding: 14px 0 0 16px; }
     .logo svg, .plegado .logo svg { clip-path: none; }
@@ -124,7 +127,7 @@
     nav .texto, #menu, .tabs, #series { display: none; }
     nav #canales { display: block; }
     #ahora { padding: 6px 12px; min-height: 0; }
-    #ahora img, #ahora .sin { display: none; }
+    #ahora .pos, #ahora .sin { display: none; }
     #canales { scrollbar-width: none; }
     nav .logo svg { clip-path: inset(0 125px 0 0); }
     .logo { height: 56px; padding-top: 10px; }
@@ -160,10 +163,10 @@
     <video id="v" autoplay controls controlslist="nofullscreen" playsinline></video>
     <div class="marca" aria-hidden="true"><svg viewBox="0 0 330 80"><use href="#logo"/></svg></div>
     <button id="sonido" hidden>Activar sonido</button>
-    <div id="luego" aria-hidden="true"><img alt=""><div><small>A continuación</small><b></b><span></span></div></div>
+    <div id="luego" aria-hidden="true"><span class="pos"></span><div><small>A continuación</small><b></b><span></span></div></div>
   </div>
   <section id="ahora" aria-live="polite" hidden>
-    <img alt="">
+    <span class="pos"></span>
     <div class="datos">
       <h2><span class="num"></span></h2>
       <p class="tit"></p>
@@ -256,7 +259,13 @@ function datos(key) {
   const [serie, ep] = key.split("/"), e = info.eps[key] || {}, s = info.series[serie] || {};
   return { serie: nombreSerie(serie), num: ep.toUpperCase(), titulo: e.t || "", sinopsis: e.s || "", poster: s.poster || "" };
 }
-function poner(img, src) { img.hidden = !src; if (src) img.src = src; }
+function poner(w, src) {
+  w.hidden = !src;
+  if (!src) return;
+  let i = w.firstChild;
+  if (!i) { i = new Image(); i.alt = ""; w.append(i); }
+  if (i.getAttribute("src") !== src) i.src = src;
+}
 const set = (el, txt) => { if (el.textContent !== txt) el.textContent = txt; };
 const hhmm = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -279,7 +288,7 @@ function pintar(forzar) {
     const h2 = ahoraEl.querySelector("h2"); h2.textContent = d.serie; const n = document.createElement("span"); n.textContent = d.num; h2.append(n);
     set(ahoraEl.querySelector(".tit"), d.titulo); ahoraEl.querySelector(".tit").hidden = !d.titulo;
     set(ahoraEl.querySelector(".sin"), d.sinopsis); ahoraEl.querySelector(".sin").hidden = !d.sinopsis;
-    poner(ahoraEl.querySelector("img"), d.poster);
+    poner(ahoraEl.querySelector(".pos"), d.poster);
   }
   const sig = ahoraEl.querySelector(".sig"), resta = (w.ahora.fin - t) / 1000;
   if (w.sig) {
@@ -287,7 +296,7 @@ function pintar(forzar) {
     set(sig, "Después (" + hhmm(w.sig.ini + RETRASO) + ") · " + n.serie + (n.titulo ? " · " + n.titulo : " " + n.num));
     sig.classList.toggle("pronto", resta <= AVISO);
     const ver = resta <= AVISO && resta > 0;
-    if (ver) { const b = luego.querySelector("b"), sp = luego.querySelector("span"); set(b, n.serie); set(sp, n.titulo || n.num); poner(luego.querySelector("img"), n.poster); }
+    if (ver) { const b = luego.querySelector("b"), sp = luego.querySelector("span"); set(b, n.serie); set(sp, n.titulo || n.num); poner(luego.querySelector(".pos"), n.poster); }
     luego.classList.toggle("ver", ver);
   } else { sig.textContent = ""; luego.classList.remove("ver"); }
 }
