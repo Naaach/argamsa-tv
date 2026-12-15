@@ -475,6 +475,20 @@ function ActualizarCanales {
 # Registro de lo que hay en la Pi (solo informativo: la verdad siempre es la Pi)
 function Registro { @($cat.Keys | Sort-Object) | Set-Content -LiteralPath (Join-Path $PSScriptRoot "en-la-pi.txt") -Encoding UTF8 }
 
+# scp -r con % (trozos .ts ya en la Pi) y aviso si se queda parado. Devuelve el codigo de salida de scp
+function EnviarConBarra($out, $dest, $total, $rel) {
+  $p = Start-Process scp -ArgumentList (@($sshOpt) + @("-q","-r","`"$out`"","`"${Remote}:$dest`"")) -NoNewWindow -PassThru
+  $ult = -1; $desde = Get-Date
+  while (-not $p.WaitForExit(5000)) {
+    $n = [int](& ssh -n @sshOpt $Remote "find $dest -name '*.ts' -size +0 2>/dev/null | wc -l")
+    if ($n -ne $ult) { $ult = $n; $desde = Get-Date }
+    $quieto = [int]((Get-Date) - $desde).TotalSeconds
+    $pct = if ($total -gt 0) { [Math]::Min(100, [int](100 * $n / $total)) } else { 0 }
+    Write-Host "Progreso $rel $pct% ($n/$total) sin avance ${quieto}s"   # lo lee app.ps1 (Subir va a un log, Write-Progress no sale)
+  }
+  return $p.ExitCode
+}
+
 # --- Ventana de subida: vacia la cola mientras la principal siga abierta ---
 # Es la unica que escribe en la Pi (videos, catalogo y canales)
 function Subida {
@@ -495,7 +509,7 @@ function Subida {
         Write-Host "`nSubiendo $rel" -ForegroundColor Cyan
         $rd = "$RemoteDir/$rel"
         & ssh -n @sshOpt $Remote "rm -rf $rd.part && mkdir -p $RemoteDir/$($rel.Split('/')[0])"
-        if ($LASTEXITCODE -eq 0) { & scp @sshOpt -r $out "${Remote}:$rd.part" }
+        if ($LASTEXITCODE -eq 0) { $LASTEXITCODE = (EnviarConBarra $out "$rd.part" @(Segmentos $out).Count $rel) }
         if ($LASTEXITCODE -eq 0) { & ssh -n @sshOpt $Remote "rm -rf $rd && mv $rd.part $rd" }
         $alli = 0
         if ($LASTEXITCODE -eq 0) { $alli = [int](& ssh -n @sshOpt $Remote "find $rd -name '*.ts' -size +0 | wc -l") }

@@ -54,6 +54,7 @@ hls\ conversion temporal  -- scp -->  nginx :80 -> server.js :3000  ->  tele / m
 <p><b>Reglas del script</b></p>
 <ul>
 <li>Dos ventanas en paralelo: la principal convierte (2 capitulos a la vez, <code>-Paralelo</code>) y la segunda (se abre sola) sube. La cola son las carpetas terminadas de <code>hls\</code>: si cierras algo, se sigue en la siguiente ejecucion.</li>
+<li>Boton <b>Estado de la Pi</b>: abre un resumen por SSH (tiempo encendida, carga, temperatura, memoria, disco, energia y subvoltajes de hoy, senal Wi-Fi, estado de canal-tv y conexiones). Si salen subvoltajes, la fuente de la Pi es floja y las subidas pueden fallar.</li>
 <li>Boton <b>Solo subir</b> (con la conversion parada): sube a la Pi lo que ya esta convertido y pendiente, sin convertir nada mas, y termina solo cuando la cola esta vacia. Es lo mismo que <code>tv.ps1 -Subir</code>.</li>
 <li>Si respondes <code>Enter</code> (todos), revisa <code>TV\</code> cada 10 minutos (<code>-Cada</code>, 0 = no). Ignora los videos que aun se estan escribiendo. En estas revisiones no renombra ni mueve: eso se pregunta al arrancar.</li>
 <li>La Pi manda: un capitulo esta enviado si tiene todos sus trozos alli y figura en el catalogo.</li>
@@ -643,6 +644,20 @@ function ActualizarCanales {
 # Registro de lo que hay en la Pi (solo informativo: la verdad siempre es la Pi)
 function Registro { @($cat.Keys | Sort-Object) | Set-Content -LiteralPath (Join-Path $PSScriptRoot &quot;en-la-pi.txt&quot;) -Encoding UTF8 }
 
+# scp -r con % (trozos .ts ya en la Pi) y aviso si se queda parado. Devuelve el codigo de salida de scp
+function EnviarConBarra($out, $dest, $total, $rel) {
+  $p = Start-Process scp -ArgumentList (@($sshOpt) + @(&quot;-q&quot;,&quot;-r&quot;,&quot;`&quot;$out`&quot;&quot;,&quot;`&quot;${Remote}:$dest`&quot;&quot;)) -NoNewWindow -PassThru
+  $ult = -1; $desde = Get-Date
+  while (-not $p.WaitForExit(5000)) {
+    $n = [int](&amp; ssh -n @sshOpt $Remote &quot;find $dest -name &#39;*.ts&#39; -size +0 2&gt;/dev/null | wc -l&quot;)
+    if ($n -ne $ult) { $ult = $n; $desde = Get-Date }
+    $quieto = [int]((Get-Date) - $desde).TotalSeconds
+    $pct = if ($total -gt 0) { [Math]::Min(100, [int](100 * $n / $total)) } else { 0 }
+    Write-Host &quot;Progreso $rel $pct% ($n/$total) sin avance ${quieto}s&quot;   # lo lee app.ps1 (Subir va a un log, Write-Progress no sale)
+  }
+  return $p.ExitCode
+}
+
 # --- Ventana de subida: vacia la cola mientras la principal siga abierta ---
 # Es la unica que escribe en la Pi (videos, catalogo y canales)
 function Subida {
@@ -663,7 +678,7 @@ function Subida {
         Write-Host &quot;`nSubiendo $rel&quot; -ForegroundColor Cyan
         $rd = &quot;$RemoteDir/$rel&quot;
         &amp; ssh -n @sshOpt $Remote &quot;rm -rf $rd.part &amp;&amp; mkdir -p $RemoteDir/$($rel.Split(&#39;/&#39;)[0])&quot;
-        if ($LASTEXITCODE -eq 0) { &amp; scp @sshOpt -r $out &quot;${Remote}:$rd.part&quot; }
+        if ($LASTEXITCODE -eq 0) { $LASTEXITCODE = (EnviarConBarra $out &quot;$rd.part&quot; @(Segmentos $out).Count $rel) }
         if ($LASTEXITCODE -eq 0) { &amp; ssh -n @sshOpt $Remote &quot;rm -rf $rd &amp;&amp; mv $rd.part $rd&quot; }
         $alli = 0
         if ($LASTEXITCODE -eq 0) { $alli = [int](&amp; ssh -n @sshOpt $Remote &quot;find $rd -name &#39;*.ts&#39; -size +0 | wc -l&quot;) }
@@ -987,12 +1002,14 @@ param([switch]$Test, [string]$Foto)  # -Foto: guarda una captura de la ventana c
 $raiz = Split-Path $PSScriptRoot
 $hls = Join-Path $raiz &quot;hls&quot;
 $tv = Join-Path $PSScriptRoot &quot;tv.ps1&quot;
+$clave = &quot;$env:USERPROFILE\.ssh\clave-pi&quot;
 
 # Traduce una linea de tv.ps1 a lo que hay que cambiar en la ventana
 function Leer([string]$l) {
   if ($l -match &#39;convirtiendo (\S+( \(reemplazo\))?)\s+&lt;-&#39;) { return @{ Estado = &quot;Convirtiendo&quot;; Log = &quot;Empieza $($Matches[1])&quot; } }
   if ($l -match &#39;^Listo (\S+)\s+(\d+)/(\d+), quedan ~(.+)$&#39;) { return @{ Hechos = [int]$Matches[2]; Total = [int]$Matches[3]; Resto = $Matches[4]; Log = &quot;Listo $($Matches[1])&quot; } }
   if ($l -match &#39;^Subiendo (\S+)&#39;) { return @{ Estado = &quot;Subiendo $($Matches[1])&quot;; Log = &quot;Subiendo $($Matches[1])&quot; } }
+  if ($l -match &#39;^Progreso (\S+) (\d+)% \((\d+)/(\d+)\) sin avance (\d+)s&#39;) { $q = if ([int]$Matches[5] -ge 30) { &quot; - SIN AVANCE $($Matches[5])s&quot; } else { &quot;&quot; }; return @{ Estado = &quot;Subiendo $($Matches[1]) $($Matches[2])% ($($Matches[3])/$($Matches[4]))$q&quot; } }
   if ($l -match &#39;^OK en la Pi: (\S+)&#39;) { return @{ Log = &quot;En la Pi: $($Matches[1])&quot; } }
   if ($l -match &#39;^Cola vacia&#39;) { return @{ Estado = &quot;Esperando videos convertidos&quot; } }
   if ($l -match &#39;^Vuelvo a mirar&#39;) { return @{ Estado = &quot;Todo convertido. Esperando videos nuevos&quot; } }
@@ -1059,6 +1076,7 @@ if (-not $Foto) {
     &lt;/StackPanel&gt;
     &lt;DockPanel DockPanel.Dock=&quot;Top&quot; Margin=&quot;0,0,0,16&quot;&gt;
       &lt;Button x:Name=&quot;Boton&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Empezar&quot; Padding=&quot;28,10&quot; FontSize=&quot;15&quot; FontWeight=&quot;Bold&quot; Background=&quot;#FFD23F&quot; Foreground=&quot;#111111&quot; BorderThickness=&quot;0&quot;/&gt;
+      &lt;Button x:Name=&quot;EstadoPi&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Estado de la Pi&quot; Padding=&quot;14,10&quot; Margin=&quot;0,0,12,0&quot; ToolTip=&quot;Resumen de la Raspberry por SSH: temperatura, voltaje, memoria, disco, Wi-Fi&quot;/&gt;
       &lt;Button x:Name=&quot;SoloSubir&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Solo subir&quot; Padding=&quot;14,10&quot; Margin=&quot;0,0,12,0&quot; ToolTip=&quot;Sube a la Pi lo que ya est&amp;#225; convertido y pendiente, sin convertir nada m&amp;#225;s&quot;/&gt;
       &lt;Button x:Name=&quot;Formato&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Revisar formato&quot; Padding=&quot;14,10&quot; Margin=&quot;0,0,12,0&quot; ToolTip=&quot;Para videos que salen aplastados. Con la conversi&amp;#243;n parada&quot;/&gt;
       &lt;StackPanel DockPanel.Dock=&quot;Right&quot; Orientation=&quot;Horizontal&quot; Margin=&quot;0,0,12,0&quot;&gt;
@@ -1123,7 +1141,7 @@ if (-not $Foto) {
 &#39;@
 $win = [Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $xaml))
 $ui = @{}
-&quot;Boton&quot;,&quot;Formato&quot;,&quot;SoloSubir&quot;,&quot;Alta&quot;,&quot;Baja&quot;,&quot;CEstado&quot;,&quot;Barra&quot;,&quot;CResto&quot;,&quot;CAhora&quot;,&quot;CLog&quot;,&quot;SEstado&quot;,&quot;SCola&quot;,&quot;SLista&quot;,&quot;SLog&quot;,&quot;VerCanal&quot;,&quot;VerSeries&quot;,&quot;VistaCanal&quot;,&quot;VistaSeries&quot;,&quot;VerFalta&quot;,&quot;Actualizar&quot;,&quot;FEstado&quot;,&quot;FLista&quot;,&quot;FTitulo&quot;,&quot;FDetalle&quot; | ForEach-Object { $ui[$_] = $win.FindName($_) }
+&quot;Boton&quot;,&quot;Formato&quot;,&quot;SoloSubir&quot;,&quot;EstadoPi&quot;,&quot;Alta&quot;,&quot;Baja&quot;,&quot;CEstado&quot;,&quot;Barra&quot;,&quot;CResto&quot;,&quot;CAhora&quot;,&quot;CLog&quot;,&quot;SEstado&quot;,&quot;SCola&quot;,&quot;SLista&quot;,&quot;SLog&quot;,&quot;VerCanal&quot;,&quot;VerSeries&quot;,&quot;VistaCanal&quot;,&quot;VistaSeries&quot;,&quot;VerFalta&quot;,&quot;Actualizar&quot;,&quot;FEstado&quot;,&quot;FLista&quot;,&quot;FTitulo&quot;,&quot;FDetalle&quot; | ForEach-Object { $ui[$_] = $win.FindName($_) }
 
 $oem = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
 $conv = @{ P = $null; Log = Join-Path $env:TEMP &quot;argamasa-convertir.log&quot;; Pos = 0; Resto = &quot;&quot;; Estado = &quot;CEstado&quot;; Lista = &quot;CLog&quot; }
@@ -1240,6 +1258,15 @@ $ui.SoloSubir.Add_Click({
   $script:soloSubir = $true; $ui.SoloSubir.IsEnabled = $false
   $ui.SEstado.Text = &quot;Subiendo lo pendiente...&quot;
   Lanzar $sub &quot;-Subir&quot;
+})
+
+$ui.EstadoPi.Add_Click({
+  $ui.EstadoPi.IsEnabled = $false; $win.Cursor = [Windows.Input.Cursors]::Wait
+  $cmd = &#39;echo &quot;Encendida hace: $(uptime -p | sed s/up\ //)&quot;; echo &quot;Carga: $(cut -d&quot; &quot; -f1-3 /proc/loadavg)&quot;; vcgencmd measure_temp; free -m | awk &quot;/Mem/{print \&quot;Memoria: \&quot;\$3\&quot; de \&quot;\$2\&quot; MB\&quot;}&quot;; df -h /srv/tv | awk &quot;NR==2{print \&quot;Disco: \&quot;\$3\&quot; de \&quot;\$2\&quot; (\&quot;\$5\&quot;)\&quot;}&quot;; du -sh /srv/tv/media | cut -f1 | sed &quot;s/^/Videos: /&quot;; t=$(vcgencmd get_throttled | cut -d= -f2); echo &quot;Energia: $t $([ &quot;$t&quot; = 0x0 ] &amp;&amp; echo OK || echo &quot;(0x1 = subvoltaje ahora, 0x10000 = hubo subvoltaje)&quot;)&quot;; echo &quot;Subvoltajes hoy: $(journalctl -k --since today --no-pager 2&gt;/dev/null | grep -c Undervoltage)&quot;; echo &quot;Wi-Fi (senal): $(awk &quot;/wlan0/{print \$4\&quot; dBm\&quot;}&quot; /proc/net/wireless)&quot;; echo &quot;Canal-tv: $(systemctl is-active canal-tv)&quot;; echo &quot;Espectadores: $(ss -tn state established sport = :80 2&gt;/dev/null | tail -n +2 | wc -l) conexiones&quot;&#39;
+  $o = try { $cmd | &amp; ssh -i $clave -o BatchMode=yes -o ConnectTimeout=8 TU_USUARIO@IP_DE_LA_PI &quot;sh -s&quot; 2&gt;&amp;1 | Out-String } catch { &quot;Error: $_&quot; }
+  $win.Cursor = $null; $ui.EstadoPi.IsEnabled = $true
+  if (-not $o.Trim()) { $o = &quot;No hay respuesta de la Pi.&quot; }
+  [void][Windows.MessageBox]::Show($o.Trim(), &quot;Estado de la Pi&quot;)
 })
 
 $ui.Formato.Add_Click({

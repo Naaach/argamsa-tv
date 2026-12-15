@@ -4,12 +4,14 @@ param([switch]$Test, [string]$Foto)  # -Foto: guarda una captura de la ventana c
 $raiz = Split-Path $PSScriptRoot
 $hls = Join-Path $raiz "hls"
 $tv = Join-Path $PSScriptRoot "tv.ps1"
+$clave = "$env:USERPROFILE\.ssh\clave-pi"
 
 # Traduce una linea de tv.ps1 a lo que hay que cambiar en la ventana
 function Leer([string]$l) {
   if ($l -match 'convirtiendo (\S+( \(reemplazo\))?)\s+<-') { return @{ Estado = "Convirtiendo"; Log = "Empieza $($Matches[1])" } }
   if ($l -match '^Listo (\S+)\s+(\d+)/(\d+), quedan ~(.+)$') { return @{ Hechos = [int]$Matches[2]; Total = [int]$Matches[3]; Resto = $Matches[4]; Log = "Listo $($Matches[1])" } }
   if ($l -match '^Subiendo (\S+)') { return @{ Estado = "Subiendo $($Matches[1])"; Log = "Subiendo $($Matches[1])" } }
+  if ($l -match '^Progreso (\S+) (\d+)% \((\d+)/(\d+)\) sin avance (\d+)s') { $q = if ([int]$Matches[5] -ge 30) { " - SIN AVANCE $($Matches[5])s" } else { "" }; return @{ Estado = "Subiendo $($Matches[1]) $($Matches[2])% ($($Matches[3])/$($Matches[4]))$q" } }
   if ($l -match '^OK en la Pi: (\S+)') { return @{ Log = "En la Pi: $($Matches[1])" } }
   if ($l -match '^Cola vacia') { return @{ Estado = "Esperando videos convertidos" } }
   if ($l -match '^Vuelvo a mirar') { return @{ Estado = "Todo convertido. Esperando videos nuevos" } }
@@ -76,6 +78,7 @@ if (-not $Foto) {
     </StackPanel>
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
       <Button x:Name="Boton" DockPanel.Dock="Right" Content="Empezar" Padding="28,10" FontSize="15" FontWeight="Bold" Background="#FFD23F" Foreground="#111111" BorderThickness="0"/>
+      <Button x:Name="EstadoPi" DockPanel.Dock="Right" Content="Estado de la Pi" Padding="14,10" Margin="0,0,12,0" ToolTip="Resumen de la Raspberry por SSH: temperatura, voltaje, memoria, disco, Wi-Fi"/>
       <Button x:Name="SoloSubir" DockPanel.Dock="Right" Content="Solo subir" Padding="14,10" Margin="0,0,12,0" ToolTip="Sube a la Pi lo que ya est&#225; convertido y pendiente, sin convertir nada m&#225;s"/>
       <Button x:Name="Formato" DockPanel.Dock="Right" Content="Revisar formato" Padding="14,10" Margin="0,0,12,0" ToolTip="Para videos que salen aplastados. Con la conversi&#243;n parada"/>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,12,0">
@@ -140,7 +143,7 @@ if (-not $Foto) {
 '@
 $win = [Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $xaml))
 $ui = @{}
-"Boton","Formato","SoloSubir","Alta","Baja","CEstado","Barra","CResto","CAhora","CLog","SEstado","SCola","SLista","SLog","VerCanal","VerSeries","VistaCanal","VistaSeries","VerFalta","Actualizar","FEstado","FLista","FTitulo","FDetalle" | ForEach-Object { $ui[$_] = $win.FindName($_) }
+"Boton","Formato","SoloSubir","EstadoPi","Alta","Baja","CEstado","Barra","CResto","CAhora","CLog","SEstado","SCola","SLista","SLog","VerCanal","VerSeries","VistaCanal","VistaSeries","VerFalta","Actualizar","FEstado","FLista","FTitulo","FDetalle" | ForEach-Object { $ui[$_] = $win.FindName($_) }
 
 $oem = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
 $conv = @{ P = $null; Log = Join-Path $env:TEMP "argamasa-convertir.log"; Pos = 0; Resto = ""; Estado = "CEstado"; Lista = "CLog" }
@@ -257,6 +260,15 @@ $ui.SoloSubir.Add_Click({
   $script:soloSubir = $true; $ui.SoloSubir.IsEnabled = $false
   $ui.SEstado.Text = "Subiendo lo pendiente..."
   Lanzar $sub "-Subir"
+})
+
+$ui.EstadoPi.Add_Click({
+  $ui.EstadoPi.IsEnabled = $false; $win.Cursor = [Windows.Input.Cursors]::Wait
+  $cmd = 'echo "Encendida hace: $(uptime -p | sed s/up\ //)"; echo "Carga: $(cut -d" " -f1-3 /proc/loadavg)"; vcgencmd measure_temp; free -m | awk "/Mem/{print \"Memoria: \"\$3\" de \"\$2\" MB\"}"; df -h /srv/tv | awk "NR==2{print \"Disco: \"\$3\" de \"\$2\" (\"\$5\")\"}"; du -sh /srv/tv/media | cut -f1 | sed "s/^/Videos: /"; t=$(vcgencmd get_throttled | cut -d= -f2); echo "Energia: $t $([ "$t" = 0x0 ] && echo OK || echo "(0x1 = subvoltaje ahora, 0x10000 = hubo subvoltaje)")"; echo "Subvoltajes hoy: $(journalctl -k --since today --no-pager 2>/dev/null | grep -c Undervoltage)"; echo "Wi-Fi (senal): $(awk "/wlan0/{print \$4\" dBm\"}" /proc/net/wireless)"; echo "Canal-tv: $(systemctl is-active canal-tv)"; echo "Espectadores: $(ss -tn state established sport = :80 2>/dev/null | tail -n +2 | wc -l) conexiones"'
+  $o = try { $cmd | & ssh -i $clave -o BatchMode=yes -o ConnectTimeout=8 TU_USUARIO@IP_DE_LA_PI "sh -s" 2>&1 | Out-String } catch { "Error: $_" }
+  $win.Cursor = $null; $ui.EstadoPi.IsEnabled = $true
+  if (-not $o.Trim()) { $o = "No hay respuesta de la Pi." }
+  [void][Windows.MessageBox]::Show($o.Trim(), "Estado de la Pi")
 })
 
 $ui.Formato.Add_Click({
