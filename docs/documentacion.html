@@ -1,0 +1,1939 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canal TV - documentacion</title>
+<style>
+  body{font:16px/1.55 system-ui,sans-serif;max-width:820px;margin:0 auto;padding:16px;color:#1d1d1f;background:#fff}
+  h1{font-size:2.25rem;line-height:1.2}
+  h2{font-size:1.5rem;margin-top:2em;border-bottom:1px solid #ccc;padding-bottom:4px}
+  code,pre{font-family:Consolas,monospace;font-size:14px;background:#f2f2f4;border-radius:4px}
+  code{padding:1px 4px}
+  pre{padding:10px;overflow-x:auto}
+  pre code{padding:0}
+  table{border-collapse:collapse;width:100%}
+  td,th{border:1px solid #ccc;padding:5px 8px;text-align:left;vertical-align:top}
+  summary{cursor:pointer;font-weight:600;margin:8px 0}
+  @media (prefers-color-scheme:dark){body{background:#161618;color:#e8e8ea}code,pre{background:#26262a}h2,td,th{border-color:#444}a{color:#8ab4f8}}
+</style>
+</head>
+<body>
+<h1>Canal TV</h1>
+<p>El PC convierte las series y las envia a una Raspberry Pi. La Pi las emite como un canal de television continuo que se ve en el movil o en la tele. Generado: 2026-12-15.</p>
+<nav>
+<a href="#uso">Uso diario</a> · <a href="#como">Como funciona</a> · <a href="#pc">Montar el PC</a> · <a href="#pi">Montar la Pi</a> · <a href="#ver">Ver el canal</a> · <a href="#lg">App LG</a> · <a href="#problemas">Problemas</a> · <a href="#codigo">Codigo</a>
+</nav>
+
+<h2 id="uso">Uso diario</h2>
+<ol>
+<li>Copia los videos nuevos en <code>TV\NombreDeLaSerie\</code> (con las subcarpetas que quieras).</li>
+<li>Doble clic en <code>start.bat</code>.</li>
+<li><b>Ordenar ahora?</b> Con <code>s</code> renombra y mueve a <code>TV\Serie\Temporada 09\Serie - S09E01.avi</code>.</li>
+<li><b>Cuantos convierto y envio?</b> Un numero, <code>Enter</code> para todos o <code>0</code> para salir.</li>
+</ol>
+<p>Se puede cortar con <code>Ctrl+C</code> en cualquier momento; al volver a lanzarlo sigue donde iba.</p>
+
+<h2 id="como">Como funciona</h2>
+<pre><code>PC (Windows)                          Raspberry Pi
+TV\  videos originales                /srv/tv/media/serie/s01e01/  trozos HLS
+ | ffmpeg                             /srv/tv/data/  catalogo.json, canales.json
+hls\ conversion temporal  -- scp -->  nginx :80 -> server.js :3000  ->  tele / movil</code></pre>
+<table>
+<tr><th>Ruta en el PC</th><th>Que es</th></tr>
+<tr><td><code>start.bat</code></td><td>Lanzador.</td></tr>
+<tr><td><code>scripts\tv.ps1</code></td><td>Todo el trabajo.</td></tr>
+<tr><td><code>scripts\en-la-pi.txt</code></td><td>Capitulos que hay en la Pi (informativo).</td></tr>
+<tr><td><code>scripts\renombrados.csv</code></td><td>Nombre de antes y de despues de cada video movido.</td></tr>
+<tr><td><code>scripts\anteriores\</code></td><td>Scripts antiguos, sin uso.</td></tr>
+<tr><td><code>TV\</code></td><td>Videos originales. El script no los borra.</td></tr>
+<tr><td><code>hls\</code></td><td>Conversiones. Se borran al confirmarse en la Pi.</td></tr>
+<tr><td><code>pi\</code></td><td>Copia de la configuracion de la Pi.</td></tr>
+<tr><td><code>docs\</code></td><td>Esta documentacion y su generador.</td></tr>
+</table>
+<p><b>Reglas del script</b></p>
+<ul>
+<li>Dos ventanas en paralelo: la principal convierte (2 capitulos a la vez, <code>-Paralelo</code>) y la segunda (se abre sola) sube. La cola son las carpetas terminadas de <code>hls\</code>: si cierras algo, se sigue en la siguiente ejecucion.</li>
+<li>Si respondes <code>Enter</code> (todos), revisa <code>TV\</code> cada 10 minutos (<code>-Cada</code>, 0 = no). Ignora los videos que aun se estan escribiendo. En estas revisiones no renombra ni mueve: eso se pregunta al arrancar.</li>
+<li>La Pi manda: un capitulo esta enviado si tiene todos sus trozos alli y figura en el catalogo.</li>
+<li>Temporada y capitulo salen del nombre del archivo: <code>S10E13</code>, <code>9x03</code>, <code>Cap.901</code>, <code>S1014</code>, <code>402_titulo</code>, <code>Futu804 [web]</code>, <code>PFami1315 [web]</code>. Si el archivo no esta ya ordenado y su carpeta lleva <code>[Cap.802]</code>, manda el numero de la carpeta (a veces el archivo trae mal el numero).</li>
+<li>Los videos que no encajan (sin numero o repetidos) se apuntan solos en <code>TV\manual.csv</code> con la columna <code>Id</code> vacia. Escribe ahi el capitulo correcto (<code>S08E02</code>, <code>8x02</code>...) y en la siguiente pasada se ordena con ese numero. Id vacio = no se hace nada.</li>
+<li>Lo que falta de cada serie: <code>scripts/faltan.ps1</code> cruza <code>TV\</code> con TMDB y genera <code>docs/faltan.html</code> (checks por temporada y lista de capitulos que faltan) y <code>scripts/faltan.json</code>. Necesita <code>scripts/tmdb.json</code> (<code>api_key</code>, no se sube a ningun sitio) y <code>scripts/series.json</code> (carpeta de <code>TV\</code> -> id de TMDB; para una serie nueva, anade su linea). La app lo muestra en la vista <b>Mis series</b> (boton Actualizar, y Ver lo que falta abre el HTML). Las respuestas se guardan 24 h en <code>scripts/tmdb-cache/</code>.</li>
+<li>Los repetidos y los nombres sin numero no se envian; salen como aviso.</li>
+<li>El nombre de la carpeta de la serie es su identificador en el canal (<code>TheSimpsons</code> pasa a <code>thesimpsons</code>). No lo cambies despues de enviar.</li>
+<li>Video: H.264, maximo 1080p sin agrandar, maximo 6 Mbit/s, se codifica con la grafica NVIDIA (NVENC, calidad <code>-cq 21</code>) si funciona; si no, con el procesador y ajuste de dibujos animados (<code>-tune animation</code>; quitalo para imagen real). Audio AAC estereo con volumen igualado. Trozos de 6 s.</li>
+</ul>
+
+<h2 id="pc">Montar el PC</h2>
+<ol>
+<li>Instala ffmpeg: <code>winget install Gyan.FFmpeg</code>. <code>ssh</code> y <code>scp</code> ya vienen con Windows.</li>
+<li>Crea la clave: <code>ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\clave-pi"</code> (Enter dos veces).</li>
+<li>Copia <code>start.bat</code> y <code>scripts\tv.ps1</code> a una carpeta, y crea al lado <code>TV\</code>.</li>
+<li>Si la Pi tiene otra IP o usuario, cambia <code>$Remote</code> al principio de <code>tv.ps1</code>.</li>
+<li>La primera vez pide la contrasena de la Pi para instalar la clave.</li>
+</ol>
+<p>Comprobar el script sin tocar nada: <code>powershell -ExecutionPolicy Bypass -File scripts\tv.ps1 -Test</code>. Solo listar: <code>-Max 0</code>.</p>
+
+<p><b>La aplicacion.</b> <code>start.bat</code> abre una ventana (<code>scripts\app.ps1</code>) con dos paneles, conversion y subida: elige potencia y pulsa <b>Empezar</b>. Convierte todo, ordena lo nuevo y vigila la carpeta hasta que la cierres. <b>Parar</b> corta los dos; lo que este a medias se repite. Para el modo consola: <code>powershell -ExecutionPolicy Bypass -File scripts\tv.ps1</code>.</p>
+
+<p><b>Videos nuevos.</b> Con <code>Enter</code> (todos) se puede ir anadiendo a <code>TV\</code> sin cerrar nada: al acabar cada capitulo vuelve a mirar la carpeta, ordena lo nuevo (si lleva 2 minutos sin cambiar) y recalcula la cola. Cuando no queda nada, mira cada 10 minutos.</p>
+
+<p><b>Capitulos aplastados.</b> En la aplicacion, con la conversion parada, pulsa <b>Revisar formato</b>: ensena cada temporada 4:3 o 5:4 tal cual, en 4:3 y en 16:9, y tu decides (teclas <code>1</code>, <code>2</code> y <code>3</code>; los de 4:3 quedan en <code>scripts\cuatrotercios.txt</code>). Lo que des por bueno se apunta en <code>scripts\formato-ok.txt</code> y no vuelve a salir. A mano: si un video 16:9 viene marcado como 4:3, pon su id (<code>serie/sXXeYY</code>) en <code>scripts\panoramicos.txt</code>. Si ya esta en la Pi, ponlo tambien en <code>scripts\rehacer.txt</code>: se convierte el primero, reemplaza al anterior y se borra solo de esa lista. Mientras, la ventana lo marca como <b>(reemplazo)</b>.</p>
+
+<p><b>Potencia.</b> Al empezar pregunta: <code>1</code> = baja (un capitulo a la vez, 1 de cada 4 nucleos y prioridad minima; tarda bastante mas), <code>Enter</code> = alta. Para cambiarla, cierra la ventana y vuelve a abrir <code>start.bat</code>: sigue por donde iba. Sin preguntar: <code>-Potencia baja</code>.</p>
+
+<h2 id="pi">Montar la Pi desde cero</h2>
+<p>Probado sobre Raspberry Pi 3 B con Debian 13 y Node 20. Usuario <code>TU_USUARIO</code>, IP <code>IP_DE_LA_PI</code> (reservala en el router para que no cambie). Activa SSH.</p>
+<pre><code>sudo apt update &amp;&amp; sudo apt install -y nginx nodejs
+sudo mkdir -p /srv/tv/app /srv/tv/data /srv/tv/media
+sudo chown -R $USER /srv/tv</code></pre>
+<p>Desde el PC, en la carpeta del proyecto:</p>
+<pre><code>scp pi/server.js pi/index.html TU_USUARIO@IP_DE_LA_PI:/srv/tv/app/
+scp -r pi/img TU_USUARIO@IP_DE_LA_PI:/srv/tv/media/_img
+scp pi/canales.json TU_USUARIO@IP_DE_LA_PI:/srv/tv/data/
+scp pi/nginx-tv.conf pi/canal-tv.service TU_USUARIO@IP_DE_LA_PI:/tmp/</code></pre>
+<p>En la Pi (si tu usuario no es <code>TU_USUARIO</code>, cambia <code>User=</code> antes):</p>
+<pre><code>sudo cp /tmp/nginx-tv.conf /etc/nginx/sites-available/tv
+sudo ln -s /etc/nginx/sites-available/tv /etc/nginx/sites-enabled/tv
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo cp /tmp/canal-tv.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now canal-tv
+sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></pre>
+<p>El canal responde en cuanto hay un capitulo enviado.</p>
+<p><b>Orden.</b> Las series se alternan segun <code>canales.json</code>; dentro de cada serie los capitulos salen mezclados con un orden fijo y no se repiten hasta que han salido todos, salvo en los canales con <code>"orden": true</code>, que van por temporada y capitulo. La guia muestra 7 dias (horas en UTC). Al anadir capitulos, el que se esta emitiendo sigue en el mismo minuto; cambia lo que viene despues, asi que refresca la guia en la app (<code>estado.json</code> guarda el desfase; prueba: <code>node pi/test.js</code>).</p>
+<p><b>Canales.</b> <code>canales.json</code> define que series salen y cuantos capitulos seguidos de cada una (<code>episodios</code>). Hay un canal principal (<code>Mortero en Proceso</code>, todas las series) y uno en orden por cada serie. El script anade las series nuevas al principal, les crea su canal (cambia <code>nombre</code> si quieres) y guarda <code>canales.json.bak</code>. No hace falta reiniciar: el servidor relee los dos JSON cuando cambian.</p>
+
+<h2 id="ver">Ver el canal</h2>
+<table>
+<tr><th>Donde</th><th>Direccion</th></tr>
+<tr><td>Navegador</td><td><code>http://IP_DE_LA_PI/</code> (carga hls.js de internet; arranca al 50% de volumen, o mudo hasta el primer clic si el navegador bloquea el sonido). El logo (marca de agua abajo a la derecha) es un SVG dentro de <code>pi\index.html</code>; para pantalla completa usa el boton de arriba o doble clic. La lista de canales va a la izquierda y se pliega a solo iconos; los iconos son <code>pi\img\icono\&lt;id&gt;.png</code> (se copian a <code>/srv/tv/media/_img/icono/</code>). Las portadas (logo en las apps de tele) son <code>pi\img\&lt;id del canal&gt;.jpg</code></td></tr>
+<tr><td>App IPTV</td><td><code>http://IP_DE_LA_PI/playlist.m3u</code></td></tr>
+<tr><td>Guia</td><td><code>http://IP_DE_LA_PI/guia.xml</code></td></tr>
+</table>
+<p>Smart IPTV (web <code>siptv.app</code>): instala la app en la tele, apunta la MAC que muestra y sube la direccion de la lista en <code>siptv.app/mylist</code>. Es de pago tras la prueba.</p>
+
+<h2 id="lg">App propia para LG (opcional, sin probar)</h2>
+<ol>
+<li>Crea cuenta en <code>webostv.developer.lge.com</code>. En la tele instala <b>Developer Mode</b>, activa <b>Dev Mode</b> y <b>Key Server</b>.</li>
+<li>En el PC (con Node.js): <code>npm install -g @webos-tools/cli</code> y <code>ares-generate -t basic canaltv</code>.</li>
+<li>Sustituye <code>canaltv\index.html</code> por el de abajo.</li>
+</ol>
+<pre><code>&lt;!doctype html&gt;
+&lt;meta charset="utf-8"&gt;
+&lt;body style="margin:0;background:#000"&gt;
+&lt;video id="v" autoplay style="width:100vw;height:100vh"&gt;&lt;/video&gt;
+&lt;script&gt;
+const PI = "http://IP_DE_LA_PI";
+const v = document.getElementById("v");
+let canales = [], n = 0;
+function play() { v.src = PI + "/canal/" + canales[n].id + ".m3u8"; v.play(); }
+fetch(PI + "/canales.json").then(r =&gt; r.json()).then(l =&gt; { canales = l; play(); });
+document.addEventListener("keydown", e =&gt; {
+  const d = [33, 38].includes(e.keyCode) ? 1 : [34, 40].includes(e.keyCode) ? -1 : 0;
+  if (d &amp;&amp; canales.length) { n = (n + d + canales.length) % canales.length; play(); }
+});
+&lt;/script&gt;</code></pre>
+<pre><code>ares-setup-device                  # add: nombre tv, IP de la tele, puerto 9922, usuario prisoner
+ares-novacom --device tv --getkey
+ares-package canaltv
+ares-install --device tv (Get-Item *.ipk).Name
+ares-launch --device tv (Get-Content canaltv\appinfo.json | ConvertFrom-Json).id</code></pre>
+<p>El modo desarrollador caduca y entonces la tele borra la app. Se puede renovar desde la Pi con <code>crontab -e</code> (metodo de la comunidad, no oficial):</p>
+<pre><code># codigo: ares-shell --device tv -r "cat /var/luna/preferences/devmode_enabled"
+0 5 * * * curl -s "https://developer.lge.com/secure/ResetDevModeSession.dev?sessionToken=TU_CODIGO"</code></pre>
+
+<h2 id="problemas">Problemas</h2>
+<table>
+<tr><th>Sintoma</th><th>Que hacer</th></tr>
+<tr><td>La consola se queda parada</td><td>Si has hecho clic dentro, pulsa <code>Enter</code>. Si no, <code>Ctrl+C</code> y vuelve a lanzar.</td></tr>
+<tr><td><code>Header missing</code></td><td>Trozo de audio danado en el original. Si el capitulo queda cortado, no se envia.</td></tr>
+<tr><td>FALLO al convertir</td><td>Video incompleto o corrupto: revisa el archivo original.</td></tr>
+<tr><td>Ya hay otra ventana convirtiendo</td><td>Cierra la otra ventana.</td></tr>
+<tr><td>Una serie no sale en el canal</td><td>Mira que este en <code>canales.json</code> y tenga capitulos en <code>en-la-pi.txt</code>.</td></tr>
+<tr><td>El canal no carga</td><td>En la Pi: <code>systemctl status canal-tv nginx</code> y <code>journalctl -u canal-tv -n 30</code>.</td></tr>
+<tr><td>La guia no coincide con lo que se ve</td><td>La app guarda una guia antigua: refrescala.</td></tr>
+<tr><td>La Pi va a tirones</td><td><code>vcgencmd get_throttled</code> distinto de <code>0x0</code> indica falta de corriente o calor.</td></tr>
+</table>
+
+<h2 id="codigo">Codigo completo</h2>
+<p>Con esto se puede reconstruir todo sin ningun otro archivo (salvo los videos).</p>
+<details><summary>start.bat</summary><pre><code>@echo off
+start &quot;&quot; powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;%~dp0scripts\app.ps1&quot;
+</code></pre></details>
+<details><summary>scripts\tv.ps1</summary><pre><code>param(
+  [string]$Source    = (Join-Path (Split-Path $PSScriptRoot) &quot;TV&quot;),
+  [string]$Dest      = (Join-Path (Split-Path $PSScriptRoot) &quot;hls&quot;),
+  [string]$Remote    = &quot;TU_USUARIO@IP_DE_LA_PI&quot;,
+  [string]$RemoteDir = &quot;/srv/tv/media&quot;,
+  [string]$RemoteCat = &quot;/srv/tv/data/catalogo.json&quot;,
+  [string]$Key       = &quot;$env:USERPROFILE\.ssh\clave-pi&quot;,
+  [int]$Crf = 18,
+  [int]$Max = -1,      # -1 = preguntar, 0 = solo listar
+  [int]$Cada = 10,     # minutos entre revisiones de TV\ al pedir &quot;todos&quot;; 0 = no vigilar
+  [int]$Paralelo = 2,  # capitulos que se convierten a la vez
+  [ValidateSet(&quot;&quot;,&quot;baja&quot;,&quot;alta&quot;)][string]$Potencia = &quot;&quot;,  # &quot;&quot; = preguntar
+  [switch]$Subir,      # ventana de subida: la abre sola la ventana principal
+  [switch]$Todo,       # sin preguntas: ordena, convierte todo y vigila (lo usa app.ps1)
+  [switch]$SinSubida,  # no abrir la ventana de subida (la lanza app.ps1)
+  [switch]$Test
+)
+$exts = &quot;.mkv&quot;,&quot;.mp4&quot;,&quot;.avi&quot;,&quot;.m4v&quot;,&quot;.mov&quot;
+
+function Slug([string]$s) {
+  $n = $s.Normalize([Text.NormalizationForm]::FormD)
+  $n = -join ($n.ToCharArray() | Where-Object { [Globalization.CharUnicodeInfo]::GetUnicodeCategory($_) -ne &#39;NonSpacingMark&#39; })
+  return ($n.ToLower() -replace &#39;[^a-z0-9]+&#39;,&#39;-&#39;).Trim(&#39;-&#39;)
+}
+
+# El servidor ordena los episodios por este id, por eso se saca siempre como sXXeYY
+function EpId([string]$name) {
+  foreach ($re in &#39;(?i)s(\d{1,2})[ ._-]?e(\d{1,3})&#39;,            # S10E13
+                  &#39;(?i)(?&lt;!\d)(\d{1,2})x(\d{1,3})(?!\d)&#39;,       # 9x03
+                  &#39;(?i)cap\.?\s?(\d{1,2})(\d\d)(?!\d)&#39;,         # Cap.901
+                  &#39;(?i)(?&lt;![a-z0-9])s(\d\d)(\d\d)(?!\d)&#39;,       # S1014
+                  &#39;(?&lt;![0-9A-Za-z&amp;#])([1-9])(\d\d)(?![0-9A-Za-z])&#39;,
+                  &#39;(?i)[a-z](\d{1,2})(\d\d)(?= *(?:[\[`]|$))&#39;) {   # Futu804 [web], RckMrty111 `web, PFami1315 [web]
+    if ($name -match $re) { return (&quot;s{0:d2}e{1:d2}&quot; -f [int]$Matches[1], [int]$Matches[2]) }
+  }
+  return (Slug $name)
+}
+
+# Las series nuevas entran en el primer canal, y cada serie tiene ademas su canal en orden
+function AddSeries($cfg, $series) {
+  $ya = @($cfg.canales | ForEach-Object { $_.bloques } | ForEach-Object { $_.serie })
+  $nuevas = @($series | Where-Object { $ya -notcontains $_ })
+  foreach ($n in $nuevas) { $cfg.canales[0].bloques = @($cfg.canales[0].bloques) + [pscustomobject]@{ serie = $n; episodios = 1 } }
+  foreach ($n in $series) {
+    if (@($cfg.canales | ForEach-Object { $_.id }) -contains $n) { continue }
+    $cfg.canales = @($cfg.canales) + [pscustomobject]@{ id = $n; nombre = $n; orden = $true; bloques = @([pscustomobject]@{ serie = $n; episodios = 1 }) }
+    if ($nuevas -notcontains $n) { $nuevas += $n }
+  }
+  return $nuevas
+}
+
+# Destino de cada video: &lt;Serie&gt;\Temporada NN\&lt;Serie&gt; - SxxEyy.ext  (A vacio = no se toca ni se envia)
+function PlanOrden([string]$root) {
+  $vistos = @{}; $base = (Get-Item -LiteralPath $root).FullName.TrimEnd(&#39;\&#39;)
+  # manual.csv (Archivo,Id): lo que se pone a mano en Id manda sobre el nombre del archivo
+  $man = @{}; $mf = Join-Path $root &#39;manual.csv&#39;
+  if (Test-Path -LiteralPath $mf) { foreach ($r in Import-Csv -LiteralPath $mf -Encoding UTF8) {
+    $m = EpId &quot;$($r.Id)&quot;; if ($m -match &#39;^s\d\de\d+$&#39;) { $man[$r.Archivo] = $m } } }
+  foreach ($s in (Get-ChildItem -LiteralPath $root -Directory | Sort-Object Name)) {
+    # los ya ordenados van primero: si hay un repetido, se queda fuera el nuevo
+    foreach ($f in (Get-ChildItem -LiteralPath $s.FullName -File -Recurse | Where-Object { $exts -contains $_.Extension.ToLower() } |
+                    Sort-Object @{e={ $_.BaseName -notmatch &#39; - S\d\dE\d\d+$&#39; }}, FullName)) {
+      # a veces el archivo trae mal el numero: manda el de la carpeta [Cap.802]
+      $nom = if ($f.BaseName -notmatch &#39; - S\d\dE\d\d+$&#39; -and $f.Directory.Name -match &#39;(?i)cap\.\d{3,4}\]&#39;) { $f.Directory.Name } else { $f.BaseName }
+      $id = EpId $nom; $a = $null
+      $rel = $f.FullName.Substring($base.Length + 1)
+      if ($man[$rel]) { $id = $man[$rel] }; $motivo = &quot;&quot;
+      if ($id -notmatch &#39;^s(\d\d)e\d+$&#39;) { $motivo = &quot;sin numero de capitulo&quot; }
+      else {
+        $temp = $Matches[1]
+        if ($vistos[&quot;$($s.Name)/$id&quot;]) { $motivo = &quot;repetido ($($id.ToUpper()))&quot; }
+        else {
+          $vistos[&quot;$($s.Name)/$id&quot;] = $true
+          $a = Join-Path $s.FullName (&quot;Temporada {0}\{1} - {2}{3}&quot; -f $temp, $s.Name, $id.ToUpper(), $f.Extension.ToLower())
+        }
+      }
+      [pscustomobject]@{ Serie = $s.Name; Id = $id; De = $f.FullName; A = $a; Motivo = $motivo }
+    }
+  }
+}
+
+# Apunta en manual.csv los videos con problema (Id vacio) para rellenarlos a mano; no repite ni toca los ya apuntados
+function Pendientes($plan, [string]$root) {
+  $base = (Get-Item -LiteralPath $root).FullName.TrimEnd(&#39;\&#39;); $mf = Join-Path $root &#39;manual.csv&#39;
+  $ya = @(); if (Test-Path -LiteralPath $mf) { $ya = @(Import-Csv -LiteralPath $mf -Encoding UTF8 | ForEach-Object { $_.Archivo }) }
+  $nuevos = @($plan | Where-Object Motivo | ForEach-Object { $_.De.Substring($base.Length + 1) } | Where-Object { $ya -notcontains $_ })
+  if ($nuevos.Count -eq 0) { return }
+  $nuevos | ForEach-Object { [pscustomobject]@{ Archivo = $_; Id = &quot;&quot; } } | Export-Csv -LiteralPath $mf -Append -NoTypeInformation -Encoding UTF8
+  Write-Host &quot;$($nuevos.Count) videos sin identificar. Rellena la columna Id (ej. S08E02) en $mf&quot; -ForegroundColor Yellow
+}
+
+# Mueve sin sobrescribir nunca y apunta cada cambio en $log
+function Ordenar($plan, [string]$root, [string]$log) {
+  foreach ($p in $plan) {
+    if (-not $p.A -or $p.De -eq $p.A) { continue }
+    if (Test-Path -LiteralPath $p.A) { Write-Warning &quot;Ya existe, no se mueve: $($p.De)&quot;; continue }
+    try {
+      New-Item -ItemType Directory -Force (Split-Path $p.A) -ErrorAction Stop | Out-Null
+      Move-Item -LiteralPath $p.De -Destination $p.A -ErrorAction Stop
+    } catch { Write-Warning &quot;No se pudo mover (en uso?): $($p.De)&quot;; continue }
+    [pscustomobject]@{ Antes = $p.De; Despues = $p.A } | Export-Csv -LiteralPath $log -Append -NoTypeInformation -Encoding UTF8
+    $p.De = $p.A
+  }
+  # solo se borran carpetas totalmente vacias
+  Get-ChildItem -LiteralPath $root -Directory -Recurse | Sort-Object { $_.FullName.Length } -Descending |
+    Where-Object { $_.Parent.FullName -ne (Get-Item -LiteralPath $root).FullName -or $_.Name -like &#39;Temporada *&#39; } |
+    Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force) } | ForEach-Object { Remove-Item -LiteralPath $_.FullName }
+}
+
+# Borra del PC las conversiones que ya estan en la Pi y los restos a medias. $subidos = lista de &quot;serie/sXXeYY&quot;
+function Limpiar([string]$dest, $subidos) {
+  if (-not (Test-Path -LiteralPath $dest)) { return }
+  foreach ($s in (Get-ChildItem -LiteralPath $dest -Directory)) {
+    foreach ($e in (Get-ChildItem -LiteralPath $s.FullName -Directory)) {
+      if ($e.Name -like &#39;*.tmp&#39; -or $subidos -contains &quot;$($s.Name)/$($e.Name)&quot;) { Remove-Item -LiteralPath $e.FullName -Recurse -Force }
+    }
+    if (-not (Get-ChildItem -LiteralPath $s.FullName -Force)) { Remove-Item -LiteralPath $s.FullName }
+  }
+}
+
+# Codificador de video: la grafica NVIDIA (NVENC) si la hay, si no el procesador
+# NVENC necesita unos 3 puntos mas que libx264 (18 -&gt; cq 21)
+function VideoArgs([bool]$gpu, [int]$crf) {
+  if ($gpu) { &quot;-c:v&quot;,&quot;h264_nvenc&quot;,&quot;-preset&quot;,&quot;p6&quot;,&quot;-tune&quot;,&quot;hq&quot;,&quot;-rc&quot;,&quot;vbr&quot;,&quot;-cq&quot;,&quot;$($crf + 3)&quot;,&quot;-b:v&quot;,&quot;0&quot;,&quot;-spatial-aq&quot;,&quot;1&quot;,&quot;-temporal-aq&quot;,&quot;1&quot;,&quot;-multipass&quot;,&quot;fullres&quot;,&quot;-no-scenecut&quot;,&quot;1&quot;,&quot;-forced-idr&quot;,&quot;1&quot; }
+  else { &quot;-c:v&quot;,&quot;libx264&quot;,&quot;-preset&quot;,&quot;medium&quot;,&quot;-tune&quot;,&quot;animation&quot;,&quot;-crf&quot;,&quot;$crf&quot;,&quot;-sc_threshold&quot;,&quot;0&quot; }
+}
+
+# La cola de subida son las carpetas ya convertidas (sin .tmp), la mas antigua primero
+function Cola([string]$dest) {
+  if (-not (Test-Path -LiteralPath $dest)) { return }
+  Get-ChildItem -LiteralPath $dest -Directory | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory } |
+    Where-Object { $_.Name -notlike &#39;*.tmp&#39; } | Sort-Object CreationTime | ForEach-Object { &quot;$($_.Parent.Name)/$($_.Name)&quot; }
+}
+
+# Un video se puede usar si nadie lo esta escribiendo y lleva 2 minutos sin cambiar
+function Listo([string]$file) {
+  if ((Get-Item -LiteralPath $file).LastWriteTime -gt (Get-Date).AddMinutes(-2)) { return $false }
+  try { [IO.File]::Open($file, &#39;Open&#39;, &#39;Read&#39;, &#39;Read&#39;).Close(); return $true } catch { return $false }
+}
+
+# $true si otro proceso tiene ese mutex
+function Ocupado([string]$nombre) {
+  $m = New-Object Threading.Mutex($false, $nombre)
+  try { $libre = $m.WaitOne(0) } catch [Threading.AbandonedMutexException] { $libre = $true }
+  if ($libre) { $m.ReleaseMutex() }
+  $m.Dispose()
+  return (-not $libre)
+}
+
+function Segmentos([string]$dir) {
+  $m = Join-Path $dir &quot;index.m3u8&quot;
+  if (-not (Test-Path -LiteralPath $m)) { return }
+  foreach ($x in [regex]::Matches((Get-Content -LiteralPath $m -Raw), &#39;#EXTINF:([\d.]+)&#39;)) {
+    [double]::Parse($x.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+  }
+}
+
+# Start-Process no pone comillas solo (ningun argumento lleva comillas ni acaba en \)
+function Citar($a) { ($a | ForEach-Object { &quot;`&quot;$_`&quot;&quot; }) -join &#39; &#39; }
+
+# Potencia baja: ffmpeg solo puede usar 1 de cada 4 nucleos (es lo que baja la temperatura)
+function Mascara([int]$nucleos) { ([long]1 -shl [Math]::Max(1, [Math]::Floor($nucleos / 4))) - 1 }
+
+# Videos con la forma mal guardada (salen aplastados): panoramicos.txt van en 16:9 y cuatrotercios.txt en 4:3.
+# rehacer.txt: ya estan en la Pi y hay que reemplazarlos
+$panoramicos = Join-Path $PSScriptRoot &quot;panoramicos.txt&quot;
+$cuatrotercios = Join-Path $PSScriptRoot &quot;cuatrotercios.txt&quot;
+$rehacer = Join-Path $PSScriptRoot &quot;rehacer.txt&quot;
+function Lista([string]$f) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f | ForEach-Object { $_.Trim() } | Where-Object { $_ } } }
+function Quitar([string]$f, [string]$rel) { Set-Content -LiteralPath $f -Value @(Lista $f | Where-Object { $_ -ne $rel }) }
+
+# Maximo 1080 de alto sin agrandar; $forma = &quot;16:9&quot; o &quot;4:3&quot; para forzarla, &quot;&quot; = la del video
+function Escala([string]$forma) {
+  $medio = @{ &quot;16:9&quot; = &quot;8/9&quot;; &quot;4:3&quot; = &quot;2/3&quot; }[$forma]   # mitad de la proporcion: el ancho sale par
+  if ($medio) { &quot;scale=w=&#39;trunc(min(1080,ih)*$medio)*2&#39;:h=&#39;trunc(min(1080,ih)/2)*2&#39;,setsar=1&quot; }
+  else { &quot;scale=-2:&#39;trunc(min(1080,ih)/2)*2&#39;&quot; }
+}
+
+# Lanza ffmpeg para un capitulo y no espera a que termine
+function Arrancar($e, [string]$dest, $video) {
+  $out = Join-Path $dest $e.Rel.Replace(&#39;/&#39;,&#39;\&#39;)
+  $durSrc = 0.0
+  [void][double]::TryParse((&amp; ffprobe -v error -show_entries format=duration -of csv=p=0 $e.File), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$durSrc)
+  $tmp = &quot;$out.tmp&quot;
+  Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force $tmp | Out-Null
+
+  # Audio: castellano si esta marcado, si no la primera pista
+  $aIdx = 0; $k = 0
+  $j = (&amp; ffprobe -v error -select_streams a -show_entries stream=index:stream_tags=language -of json $e.File) -join &quot;&quot; | ConvertFrom-Json
+  foreach ($st in $j.streams) { if ($st.tags.language -eq &quot;spa&quot;) { $aIdx = $k; break }; $k++ }
+
+  $forma = &quot;&quot;
+  if (@(Lista $panoramicos) -contains $e.Rel) { $forma = &quot;16:9&quot; } elseif (@(Lista $cuatrotercios) -contains $e.Rel) { $forma = &quot;4:3&quot; }
+
+  # Para movil y TV: H.264 8 bits, max 1080p sin agrandar, tope de bitrate, volumen igualado
+  # A estereo ANTES de loudnorm: con 6 canales es 3 veces mas lento y frena toda la conversion
+  $a = @(&quot;-hide_banner&quot;,&quot;-loglevel&quot;,&quot;fatal&quot;,&quot;-nostats&quot;,&quot;-y&quot;,&quot;-i&quot;,$e.File,
+    &quot;-map&quot;,&quot;0:v:0&quot;,&quot;-map&quot;,&quot;0:a:${aIdx}?&quot;,&quot;-sn&quot;,
+    &quot;-vf&quot;,(&quot;bwdif=mode=send_frame:deint=interlaced,&quot; + (Escala $forma))) + $video + @(
+    &quot;-maxrate&quot;,&quot;6000k&quot;,&quot;-bufsize&quot;,&quot;12000k&quot;,
+    &quot;-pix_fmt&quot;,&quot;yuv420p&quot;,&quot;-profile:v&quot;,&quot;high&quot;,&quot;-level&quot;,&quot;4.0&quot;,&quot;-force_key_frames&quot;,&quot;expr:gte(t,n_forced*6)&quot;,
+    &quot;-af&quot;,&quot;aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11&quot;,&quot;-c:a&quot;,&quot;aac&quot;,&quot;-b:a&quot;,&quot;160k&quot;,&quot;-ac&quot;,&quot;2&quot;,&quot;-ar&quot;,&quot;48000&quot;,
+    &quot;-f&quot;,&quot;hls&quot;,&quot;-hls_time&quot;,&quot;6&quot;,&quot;-hls_playlist_type&quot;,&quot;vod&quot;,&quot;-hls_segment_filename&quot;,(Join-Path $tmp &quot;seg_%03d.ts&quot;),(Join-Path $tmp &quot;index.m3u8&quot;))
+  $proc = Start-Process ffmpeg -ArgumentList (Citar $a) -NoNewWindow -PassThru
+  $null = $proc.Handle   # sin esto PowerShell 5.1 no da el ExitCode
+  if ($Potencia -eq &quot;baja&quot;) {
+    # si ffmpeg ya ha terminado (archivo roto) no hay nada que frenar
+    try { $proc.PriorityClass = &quot;Idle&quot;; $proc.ProcessorAffinity = [IntPtr](Mascara ([Environment]::ProcessorCount)) } catch {}
+  }
+  [pscustomobject]@{ E = $e; Proc = $proc; Tmp = $tmp; Out = $out; DurSrc = $durSrc }
+}
+
+# Convierte la cola, $n a la vez, y devuelve los que fallan.
+# $revisar (opcional) se llama al acabar cada video y devuelve @{ Cola = lo que falta ahora }, o nada para seguir igual
+function Convertir($cola, [string]$dest, $video, [int]$n, $alTerminar = {}, $revisar = $null) {
+  $cola = @($cola); $sig = 0; $hechos = 0; $activos = @()
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while ($hechos -lt $cola.Count) {
+    while ($sig -lt $cola.Count -and $activos.Count -lt [Math]::Max(1, $n)) {
+      $e = $cola[$sig]; $sig++
+      $marca = if (@(Lista $rehacer) -contains $e.Rel) { &quot; (reemplazo)&quot; }
+      Write-Host &quot;[$sig/$($cola.Count)] convirtiendo $($e.Rel)$marca  &lt;-  $($e.Name)&quot; -ForegroundColor Cyan
+      $activos += Arrancar $e $dest $video
+    }
+    Start-Sleep -Milliseconds 500
+    foreach ($c in @($activos | Where-Object { $_.Proc.HasExited })) {
+      $activos = @($activos | Where-Object { $_ -ne $c }); $hechos++
+      # Se da por bueno solo si dura casi como el original (un corte a medias no vale)
+      if ($c.Proc.ExitCode -ne 0 -or $c.DurSrc -le 0 -or (@(Segmentos $c.Tmp) | Measure-Object -Sum).Sum -lt 0.95 * $c.DurSrc) {
+        Write-Warning &quot;FALLO al convertir (archivo danado o incompleto?): $($c.E.Name)&quot;; $c.E
+      } else {
+        Move-Item -LiteralPath $c.Tmp $c.Out
+        $eta = [timespan]::FromSeconds($sw.Elapsed.TotalSeconds / $hechos * ($cola.Count - $hechos))
+        Write-Host (&quot;Listo {0}   {1}/{2}, quedan ~{3:d\d\ hh\:mm}h&quot; -f $c.E.Rel, $hechos, $cola.Count, $eta) -ForegroundColor Green
+        [void](&amp; $alTerminar)
+      }
+      if ($revisar) {
+        $r = &amp; $revisar
+        if ($r) {
+          $empezados = @($cola[0..($sig - 1)])
+          $cola = $empezados + @($r.Cola | Where-Object { $empezados.Rel -notcontains $_.Rel })
+        }
+      }
+    }
+  }
+}
+
+if ($Test) {
+  $casos = @{ &quot;S10E13&quot;=&quot;s10e13&quot;; &quot;Padre 9x03 HDTV&quot;=&quot;s09e03&quot;; &quot;Temp.9 [HDTV][Cap.901][Spanish]&quot;=&quot;s09e01&quot;
+    &quot;S1014&quot;=&quot;s10e14&quot;; &quot;402_La Pipa [By X]&quot;=&quot;s04e02&quot;; &quot;South.Park.101&quot;=&quot;s01e01&quot;
+    &quot;South Park - 414 - Acci&amp;#706532;e&quot;=&quot;s04e14&quot;; &quot;Los Simpsons [720p][Cap.113][AC3 5.1]&quot;=&quot;s01e13&quot;; &quot;Futu804 [web]&quot;=&quot;s08e04&quot;; &#39;RckMrty111 `web]&#39;=&quot;s01e11&quot;; &quot;Sin numero&quot;=&quot;sin-numero&quot;; &quot;PdrMdns803&quot;=&quot;s08e03&quot;; &quot;PFami1315 [web]&quot;=&quot;s13e15&quot;; &quot;PFam1318 [web]&quot;=&quot;s13e18&quot; }
+  foreach ($c in $casos.GetEnumerator()) { if ((EpId $c.Key) -ne $c.Value) { throw &quot;EpId &#39;$($c.Key)&#39; = $(EpId $c.Key), esperaba $($c.Value)&quot; } }
+  $cfg = &#39;{&quot;canales&quot;:[{&quot;id&quot;:&quot;c&quot;,&quot;bloques&quot;:[{&quot;serie&quot;:&quot;a&quot;,&quot;episodios&quot;:2}]}]}&#39; | ConvertFrom-Json
+  $nuevas = @(AddSeries $cfg @(&quot;a&quot;,&quot;b&quot;))
+  if (&quot;$nuevas&quot; -ne &quot;b a&quot; -or $cfg.canales[0].bloques.Count -ne 2 -or $cfg.canales[0].bloques[0].episodios -ne 2) { throw &quot;AddSeries mal&quot; }
+  if (&quot;$($cfg.canales.id)&quot; -ne &quot;c a b&quot; -or -not $cfg.canales[1].orden -or @(AddSeries $cfg @(&quot;a&quot;,&quot;b&quot;)).Count -ne 0) { throw &quot;AddSeries canal por serie mal&quot; }
+  $d = Join-Path $env:TEMP (&quot;tv-test-&quot; + [guid]::NewGuid())
+  New-Item -ItemType Directory -Force &quot;$d\Serie\carpeta [x]&quot; | Out-Null
+  &quot;a&quot;,&quot;b&quot; | ForEach-Object { Set-Content -LiteralPath &quot;$d\Serie\carpeta [x]\$_ Cap.901.AVI&quot; $_ }
+  Set-Content -LiteralPath &quot;$d\Serie\carpeta [x]\nota.txt&quot; x
+  $plan = @(PlanOrden $d); Ordenar $plan $d &quot;$d\log.csv&quot;
+  $ok = (Test-Path &quot;$d\Serie\Temporada 09\Serie - S09E01.avi&quot;) -and @($plan | Where-Object Motivo -like &#39;repetido*&#39;).Count -eq 1 -and
+        (Test-Path -LiteralPath &quot;$d\Serie\carpeta [x]\nota.txt&quot;) -and @(PlanOrden $d | Where-Object { $_.A -and $_.A -ne $_.De }).Count -eq 0
+  Remove-Item -LiteralPath $d -Recurse -Force
+  if (-not $ok) { throw &quot;Ordenar mal&quot; }
+  $d = Join-Path $env:TEMP (&quot;tv-test-&quot; + [guid]::NewGuid())
+  New-Item -ItemType Directory -Force &quot;$d\Serie\raro&quot; | Out-Null
+  Set-Content -LiteralPath &quot;$d\Serie\raro\sin numero.avi&quot; x
+  Pendientes @(PlanOrden $d) $d; Pendientes @(PlanOrden $d) $d
+  $csv = @(Import-Csv -LiteralPath &quot;$d\manual.csv&quot; -Encoding UTF8)
+  $sin = $csv.Count -eq 1 -and $csv[0].Archivo -eq &quot;Serie\raro\sin numero.avi&quot; -and @(PlanOrden $d)[0].A -eq $null
+  $csv[0].Id = &quot;S8E2&quot;; $csv | Export-Csv -LiteralPath &quot;$d\manual.csv&quot; -NoTypeInformation -Encoding UTF8
+  $con = @(PlanOrden $d)[0].A -like &quot;*\Serie\Temporada 08\Serie - S08E02.avi&quot;
+  Remove-Item -LiteralPath $d -Recurse -Force
+  if (-not ($sin -and $con)) { throw &quot;manual.csv mal&quot; }
+  $d = Join-Path $env:TEMP (&quot;tv-test-&quot; + [guid]::NewGuid())
+  &quot;a\s01e01&quot;,&quot;a\s01e02&quot;,&quot;a\s01e03.tmp&quot;,&quot;b\s01e01&quot; | ForEach-Object { New-Item -ItemType Directory -Force &quot;$d\$_&quot; | Out-Null }
+  Limpiar $d @(&quot;a/s01e01&quot;,&quot;b/s01e01&quot;)
+  $ok = (Test-Path &quot;$d\a\s01e02&quot;) -and -not (Test-Path &quot;$d\a\s01e01&quot;) -and -not (Test-Path &quot;$d\a\s01e03.tmp&quot;) -and -not (Test-Path &quot;$d\b&quot;)
+  Remove-Item -LiteralPath $d -Recurse -Force
+  if (-not $ok) { throw &quot;Limpiar mal&quot; }
+  if ((VideoArgs $true 23)[1] -ne &quot;h264_nvenc&quot; -or (VideoArgs $false 23)[1] -ne &quot;libx264&quot;) { throw &quot;VideoArgs mal&quot; }
+  if ((VideoArgs $true 18) -notcontains &quot;21&quot;) { throw &quot;VideoArgs calidad mal&quot; }
+  $d = Join-Path $env:TEMP (&quot;tv-test-&quot; + [guid]::NewGuid())
+  &quot;a\s01e02&quot;,&quot;a\s01e03.tmp&quot; | ForEach-Object { New-Item -ItemType Directory -Force &quot;$d\$_&quot; | Out-Null }
+  $f = &quot;$d\v.mkv&quot;; Set-Content -LiteralPath $f x
+  $reciente = Listo $f
+  (Get-Item -LiteralPath $f).LastWriteTime = (Get-Date).AddHours(-1)
+  $w = [IO.File]::Open($f, &#39;Open&#39;, &#39;Write&#39;, &#39;Read&#39;); $abierto = Listo $f; $w.Close()
+  $ok = &quot;$(Cola $d)&quot; -eq &quot;a/s01e02&quot; -and -not $reciente -and -not $abierto -and (Listo $f)
+  Remove-Item -LiteralPath $d -Recurse -Force
+  if (-not $ok) { throw &quot;Cola/Listo mal&quot; }
+  $d = Join-Path $env:TEMP (&quot;tv test [x] &quot; + [guid]::NewGuid())
+  New-Item -ItemType Directory -Force $d | Out-Null
+  &amp; ffmpeg -hide_banner -loglevel error -f lavfi -i &quot;testsrc=d=7:s=320x240&quot; -f lavfi -i &quot;sine=d=7&quot; &quot;$d\v 1.mkv&quot;
+  Set-Content -LiteralPath &quot;$d\roto.mkv&quot; x
+  $cola = @(@(&quot;a/s01e01&quot;,&quot;v 1.mkv&quot;), @(&quot;a/s01e02&quot;,&quot;roto.mkv&quot;), @(&quot;a/s01e03&quot;,&quot;v 1.mkv&quot;) | ForEach-Object { [pscustomobject]@{ Rel = $_[0]; Name = $_[1]; File = &quot;$d\$($_[1])&quot; } })
+  $mal = @(Convertir $cola &quot;$d\hls&quot; @(VideoArgs $false 23) 2)
+  $ok = &quot;$($mal.Rel)&quot; -eq &quot;a/s01e02&quot; -and (@(Cola &quot;$d\hls&quot; | Sort-Object) -join &quot; &quot;) -eq &quot;a/s01e01 a/s01e03&quot;
+  Remove-Item -LiteralPath $d -Recurse -Force
+  if (-not $ok) { throw &quot;Convertir mal&quot; }
+  # un video anadido a mitad entra en la cola, y los ya empezados no se repiten
+  $d = Join-Path $env:TEMP (&quot;tv-test-&quot; + [guid]::NewGuid())
+  New-Item -ItemType Directory -Force $d | Out-Null
+  &amp; ffmpeg -hide_banner -loglevel error -f lavfi -i &quot;testsrc=d=7:s=320x240&quot; -f lavfi -i &quot;sine=d=7&quot; &quot;$d\v.mkv&quot;
+  $dos = @(&quot;a/s01e01&quot;,&quot;a/s01e02&quot; | ForEach-Object { [pscustomobject]@{ Rel = $_; Name = &quot;v.mkv&quot;; File = &quot;$d\v.mkv&quot; } })
+  $mal = @(Convertir @($dos[0]) &quot;$d\hls&quot; @(VideoArgs $false 23) 1 {} { @{ Cola = $dos } })
+  $ok = $mal.Count -eq 0 -and (@(Cola &quot;$d\hls&quot; | Sort-Object) -join &quot; &quot;) -eq &quot;a/s01e01 a/s01e02&quot;
+  Remove-Item -LiteralPath $d -Recurse -Force
+  if (-not $ok) { throw &quot;Revisar mal&quot; }
+  if ((Mascara 16) -ne 15 -or (Mascara 2) -ne 1) { throw &quot;Mascara mal&quot; }
+  # lo marcado sale en 16:9 o 4:3, y el resto no cambia
+  $d = Join-Path $env:TEMP (&quot;tv-test-&quot; + [guid]::NewGuid())
+  New-Item -ItemType Directory -Force $d | Out-Null
+  &amp; ffmpeg -hide_banner -loglevel error -f lavfi -i &quot;testsrc=d=7:s=320x240&quot; -f lavfi -i &quot;sine=d=7&quot; &quot;$d\v.mkv&quot;
+  $panoramicos = &quot;$d\p.txt&quot;; Set-Content -LiteralPath $panoramicos &quot;a/s01e01&quot;,&quot;b/s01e01&quot;
+  $cuatrotercios = &quot;$d\c.txt&quot;; Set-Content -LiteralPath $cuatrotercios &quot;a/s01e03&quot;
+  &amp; ffmpeg -hide_banner -loglevel error -f lavfi -i &quot;testsrc=d=7:s=300x240&quot; -f lavfi -i &quot;sine=d=7&quot; &quot;$d\w.mkv&quot;
+  $dos = @(&quot;a/s01e01&quot;,&quot;a/s01e02&quot; | ForEach-Object { [pscustomobject]@{ Rel = $_; Name = &quot;v.mkv&quot;; File = &quot;$d\v.mkv&quot; } })
+  $dos = @($dos) + [pscustomobject]@{ Rel = &quot;a/s01e03&quot;; Name = &quot;w.mkv&quot;; File = &quot;$d\w.mkv&quot; }
+  [void]@(Convertir $dos &quot;$d\hls&quot; @(VideoArgs $false 23) 2)
+  $anchos = @(&quot;s01e01&quot;,&quot;s01e02&quot;,&quot;s01e03&quot; | ForEach-Object { &amp; ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 &quot;$d\hls\a\$_\seg_000.ts&quot; | Select-Object -First 1 })
+  Quitar $panoramicos &quot;a/s01e01&quot;
+  $ok = &quot;$anchos&quot; -eq &quot;426 320 320&quot; -and &quot;$(Lista $panoramicos)&quot; -eq &quot;b/s01e01&quot;
+  Remove-Item -LiteralPath $d -Recurse -Force
+  if (-not $ok) { throw &quot;Panoramico mal: $anchos&quot; }
+  Write-Host &quot;Test OK&quot;; exit 0
+}
+
+foreach ($t in &quot;ffmpeg&quot;,&quot;ffprobe&quot;,&quot;ssh&quot;,&quot;scp&quot;) {
+  if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { Write-Host &quot;Falta $t (ffmpeg: winget install Gyan.FFmpeg)&quot;; exit 1 }
+}
+if (-not (Test-Path $Key)) {
+  Write-Host &quot;No existe la clave $Key. Crea una con:  ssh-keygen -t ed25519 -f `&quot;$Key`&quot;&quot;; exit 1
+}
+$unico = New-Object Threading.Mutex($false, $(if ($Subir) { &quot;canal-tv-subir&quot; } else { &quot;canal-tv&quot; }))
+if ($Max -ne 0) {
+  try { $mio = $unico.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mio = $true }
+  if (-not $mio) { Write-Host &quot;Ya hay otra ventana $(if ($Subir) { &#39;subiendo&#39; } else { &#39;convirtiendo. Cierrala primero&#39; }).&quot;; exit 1 }
+}
+
+if (-not $Subir) {
+# estar en la lista de ffmpeg no basta: se prueba a codificar de verdad
+&amp; ffmpeg -hide_banner -loglevel quiet -f lavfi -i &quot;color=s=256x256:d=0.1&quot; -c:v h264_nvenc -f null - | Out-Null
+$gpu = $LASTEXITCODE -eq 0
+$video = @(VideoArgs $gpu $Crf)
+Write-Host (&quot;Video: &quot; + $(if ($gpu) { &quot;grafica NVIDIA (NVENC)&quot; } else { &quot;procesador (libx264)&quot; }))
+
+if ($Todo) { $Max = [int]::MaxValue }
+
+# --- 1) Revisar y ordenar lo nuevo ---
+$plan = @(PlanOrden $Source)
+$mover = @($plan | Where-Object { $_.A -and $_.De -ne $_.A })
+$plan | Where-Object Motivo | ForEach-Object { Write-Warning &quot;$($_.Motivo), no se toca ni se envia: $($_.De)&quot; }
+Pendientes $plan $Source
+if ($mover.Count -gt 0 -and $Max -lt 0) {
+  $txt = Join-Path $PSScriptRoot &quot;plan-orden.txt&quot;
+  $mover | ForEach-Object { &quot;$($_.De)`r`n   -&gt; $($_.A)&quot; } | Set-Content -LiteralPath $txt -Encoding UTF8
+  Write-Host &quot;`n$($mover.Count) videos por renombrar y mover. Ejemplos:&quot;
+  $mover | Select-Object -First 5 | ForEach-Object { Write-Host &quot;  $(Split-Path $_.De -Leaf)  -&gt;  $($_.A.Substring($Source.Length + 1))&quot; }
+  Write-Host &quot;Lista completa: $txt&quot;
+  if ((Read-Host &quot;Ordenar ahora? (s/N)&quot;) -eq &quot;s&quot;) { Ordenar $plan $Source (Join-Path $PSScriptRoot &quot;renombrados.csv&quot;) }
+  else { $noOrdenar = $true }
+}
+}
+
+$sshOpt = @(&quot;-i&quot;,$Key,&quot;-o&quot;,&quot;BatchMode=yes&quot;,&quot;-o&quot;,&quot;ConnectTimeout=10&quot;)
+
+&amp; ssh -n @sshOpt $Remote &quot;true&quot;
+if ($LASTEXITCODE -ne 0) {
+  if ($Todo -or $Subir) { Write-Host &quot;No se pudo conectar con la Pi.&quot;; exit 1 }   # sin consola no hay donde escribir
+  Write-Host &quot;No entra con la clave. Te pido la contrasena UNA vez para instalarla...&quot;
+  Get-Content &quot;$Key.pub&quot; | &amp; ssh $Remote &quot;mkdir -p ~/.ssh &amp;&amp; chmod 700 ~/.ssh &amp;&amp; cat &gt;&gt; ~/.ssh/authorized_keys &amp;&amp; chmod 600 ~/.ssh/authorized_keys&quot;
+  &amp; ssh -n @sshOpt $Remote &quot;true&quot;
+  if ($LASTEXITCODE -ne 0) { Write-Host &quot;No se pudo conectar con la Pi.&quot;; exit 1 }
+}
+
+# --- Que hay en la Pi ---
+# El catalogo bueno es el de la Pi: se trae y se quitan los que ya no estan
+$tmpCat = Join-Path $env:TEMP &quot;catalogo-tv-$PID.json&quot;
+function LeerPi {
+  $script:enPi = @{}
+  $lista = &amp; ssh -n @sshOpt $Remote &quot;mkdir -p $RemoteDir &amp;&amp; cd $RemoteDir &amp;&amp; find . -mindepth 3 -maxdepth 3 -name &#39;*.ts&#39; -size +0 ! -path &#39;*.part/*&#39; | cut -d/ -f2,3 | sort | uniq -c&quot;
+  if ($LASTEXITCODE -ne 0) { Write-Warning &quot;No pude leer la Pi.&quot;; return $false }
+  foreach ($l in $lista) { $n, $rel = $l.Trim() -split &#39; &#39;, 2; $script:enPi[$rel] = [int]$n }
+  $nuevo = [ordered]@{}
+  &amp; ssh -n @sshOpt $Remote &quot;test -f $RemoteCat&quot;
+  if ($LASTEXITCODE -eq 0) {
+    &amp; scp @sshOpt -q &quot;${Remote}:$RemoteCat&quot; $tmpCat
+    if ($LASTEXITCODE -ne 0) { Write-Warning &quot;No pude leer el catalogo de la Pi.&quot;; return $false }
+    $old = Get-Content -LiteralPath $tmpCat -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+    foreach ($p in $old.PSObject.Properties) { if ($script:enPi[$p.Name] -eq @($p.Value.segs).Count) { $nuevo[$p.Name] = $p.Value } }
+  }
+  $script:cat = $nuevo
+  return $true
+}
+
+function Publicar($rel) {
+  $segs = @(Segmentos (Join-Path $Dest $rel))
+  if ($segs.Count -eq 0) { return $true }
+  $cat[$rel] = [ordered]@{ serie = $rel.Split(&#39;/&#39;)[0]; dur = [math]::Round(($segs | Measure-Object -Sum).Sum,3); segs = $segs }
+  [IO.File]::WriteAllText($tmpCat, ($cat | ConvertTo-Json -Depth 5 -Compress), (New-Object Text.UTF8Encoding($false)))
+  &amp; scp @sshOpt -q $tmpCat &quot;${Remote}:$RemoteCat.tmp&quot; | Out-Host
+  if ($LASTEXITCODE -ne 0) { return $false }
+  &amp; ssh -n @sshOpt $Remote &quot;mv $RemoteCat.tmp $RemoteCat&quot; | Out-Host
+  return ($LASTEXITCODE -eq 0)
+}
+
+# canales.json vive en la Pi: se trae, se anaden las series nuevas y se sube (con copia .bak)
+function ActualizarCanales {
+  if ($cat.Count -eq 0) { return }
+  $rc = $RemoteCat -replace &#39;[^/]+$&#39;,&#39;canales.json&#39;
+  $tmp = Join-Path $env:TEMP &quot;canales-tv.json&quot;
+  &amp; scp @sshOpt -q &quot;${Remote}:$rc&quot; $tmp
+  if ($LASTEXITCODE -ne 0) { Write-Warning &quot;No pude leer canales.json&quot;; return }
+  $cfg = Get-Content -LiteralPath $tmp -Raw -Encoding UTF8 | ConvertFrom-Json
+  $nuevas = @(AddSeries $cfg @($cat.Values | ForEach-Object { $_.serie } | Sort-Object -Unique))
+  if ($nuevas.Count -eq 0) { return }
+  [IO.File]::WriteAllText($tmp, ($cfg | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
+  &amp; scp @sshOpt -q $tmp &quot;${Remote}:$rc.tmp&quot;
+  if ($LASTEXITCODE -eq 0) { &amp; ssh -n @sshOpt $Remote &quot;cp $rc $rc.bak &amp;&amp; mv $rc.tmp $rc&quot; }
+  if ($LASTEXITCODE -eq 0) { Write-Host &quot;Anadido a canales: $($nuevas -join &#39;, &#39;)&quot; } else { Write-Warning &quot;No pude subir canales.json&quot; }
+}
+
+# Registro de lo que hay en la Pi (solo informativo: la verdad siempre es la Pi)
+function Registro { @($cat.Keys | Sort-Object) | Set-Content -LiteralPath (Join-Path $PSScriptRoot &quot;en-la-pi.txt&quot;) -Encoding UTF8 }
+
+# --- Ventana de subida: vacia la cola mientras la principal siga abierta ---
+# Es la unica que escribe en la Pi (videos, catalogo y canales)
+function Subida {
+  if (-not (LeerPi)) { return }
+  # capitulos que estan enteros en la Pi pero no llegaron al catalogo
+  foreach ($rel in @($enPi.Keys)) {
+    if (-not $cat.Contains($rel) -and @(Segmentos (Join-Path $Dest $rel)).Count -eq $enPi[$rel]) { [void](Publicar $rel) }
+  }
+  Registro
+  ActualizarCanales
+  $avisado = $false
+  while ($true) {
+    $sigue = Ocupado &quot;canal-tv&quot;   # se mira antes que la cola, para no dejarse el ultimo
+    $cola = @(Cola $Dest); $fallos = 0
+    foreach ($rel in $cola) {
+      $out = Join-Path $Dest $rel
+      if (-not $cat.Contains($rel) -or @(Lista $rehacer) -contains $rel) {
+        Write-Host &quot;`nSubiendo $rel&quot; -ForegroundColor Cyan
+        $rd = &quot;$RemoteDir/$rel&quot;
+        &amp; ssh -n @sshOpt $Remote &quot;rm -rf $rd.part &amp;&amp; mkdir -p $RemoteDir/$($rel.Split(&#39;/&#39;)[0])&quot;
+        if ($LASTEXITCODE -eq 0) { &amp; scp @sshOpt -r $out &quot;${Remote}:$rd.part&quot; }
+        if ($LASTEXITCODE -eq 0) { &amp; ssh -n @sshOpt $Remote &quot;rm -rf $rd &amp;&amp; mv $rd.part $rd&quot; }
+        $alli = 0
+        if ($LASTEXITCODE -eq 0) { $alli = [int](&amp; ssh -n @sshOpt $Remote &quot;find $rd -name &#39;*.ts&#39; -size +0 | wc -l&quot;) }
+        if ($alli -ne @(Segmentos $out).Count -or -not (Publicar $rel)) { Write-Warning &quot;FALLO al enviar $rel (se reintenta)&quot;; $fallos++; continue }
+        if (@(Lista $rehacer) -contains $rel) { Quitar $rehacer $rel }
+        Write-Host &quot;OK en la Pi: $rel  (quedan $(@(Cola $Dest).Count - 1) en cola)&quot; -ForegroundColor Green
+      }
+      Remove-Item -LiteralPath $out -Recurse -Force
+      Registro
+      ActualizarCanales
+      $avisado = $false
+    }
+    if (-not $sigue -and ($fallos -gt 0 -or $cola.Count -eq 0)) { break }
+    if ($fallos -gt 0) { Start-Sleep 60 }
+    elseif ($cola.Count -eq 0) {
+      if (-not $avisado) { Write-Host &quot;Cola vacia, esperando...&quot;; $avisado = $true }
+      Start-Sleep 10
+    }
+  }
+  Write-Host &quot;`nSubida terminada. En cola sin enviar: $(@(Cola $Dest).Count)&quot;
+  &amp; ssh -n @sshOpt $Remote &quot;du -sh $RemoteDir; df -h / | tail -1; vcgencmd get_throttled&quot;
+}
+if ($Subir) { Subida; $unico.ReleaseMutex(); return }
+
+function AbrirSubida {
+  if ($SinSubida -or (Ocupado &quot;canal-tv-subir&quot;)) { return }
+  $a = &quot;-NoProfile -NoExit -ExecutionPolicy Bypass -File `&quot;$PSCommandPath`&quot; -Subir -Dest `&quot;$Dest`&quot; -Remote $Remote -RemoteDir $RemoteDir -RemoteCat $RemoteCat -Key `&quot;$Key`&quot;&quot;
+  Start-Process powershell -ArgumentList $a
+}
+
+# --- Que falta ---
+# Falta lo que no este en la Pi ni en la cola. Uno de cada serie por turno.
+function Faltan($plan, [switch]$Callado) {
+  $script:piOk = $false
+  $todos = foreach ($p in $plan) {
+    if (-not $p.A) { continue }
+    $slug = Slug $p.Serie
+    [pscustomobject]@{ Serie = $slug; Rel = &quot;$slug/$($p.Id)&quot;; File = $p.De; Name = (Split-Path $p.De -Leaf); Orden = 0 }
+  }
+  $todos = @($todos | Sort-Object Rel)
+  $orden = @{}; foreach ($e in $todos) { $e.Orden = [int]$orden[$e.Serie]; $orden[$e.Serie] = 1 + $e.Orden }
+  # la cola se lee antes que la Pi: lo que se suba entre medias ya sale en el catalogo
+  $enCola = @(Cola $Dest)
+  if (-not (LeerPi)) { return }
+  $script:piOk = $true
+  if (-not $Callado) { Write-Host &quot;&quot; }
+  $otraVez = @(Lista $rehacer)   # se lee despues de la cola: la subida quita de aqui antes de vaciarla
+  $todos | Where-Object { -not $Callado } | Group-Object Serie | ForEach-Object {
+    $f = @($_.Group | Where-Object { -not $cat.Contains($_.Rel) -or $otraVez -contains $_.Rel }).Count
+    Write-Host (&quot;{0,-20} {1,4} en el PC   {2,4} por enviar&quot; -f $_.Name, $_.Count, $f)
+  }
+  $todos | Where-Object { (-not $cat.Contains($_.Rel) -or $otraVez -contains $_.Rel) -and $enCola -notcontains $_.Rel } |
+    Sort-Object @{e={ $otraVez -notcontains $_.Rel }}, Orden, Serie   # los que hay que rehacer, primero
+}
+
+# restos a medias de una ejecucion cortada
+if ($Max -ne 0) { Limpiar $Dest @() }
+
+$faltan = @(Faltan $plan)
+Write-Host (&quot;`nPor convertir: {0}   En cola de subida: {1}&quot; -f $faltan.Count, @(Cola $Dest).Count)
+if ($Max -eq 0) { exit 0 }
+
+$vigilar = $false
+if ($Max -lt 0) {
+  $r = Read-Host &quot;Cuantos convierto y envio? (Enter = todos y vigilar la carpeta, 0 = salir)&quot;
+  if ($r -eq &quot;&quot;) { $Max = [int]::MaxValue; $vigilar = $Cada -gt 0 } elseif ($r -match &#39;^[1-9]\d*$&#39;) { $Max = [int]$r } else { exit 0 }
+}
+
+if ($Todo) { $vigilar = $Cada -gt 0 }
+if (-not $Potencia) {
+  $Potencia = &quot;alta&quot;
+  if (-not $Todo -and ($vigilar -or $Max -ne [int]::MaxValue)) {
+    if ((Read-Host &quot;Potencia? (1 = baja, en segundo plano; Enter = alta, a tope)&quot;) -eq &quot;1&quot;) { $Potencia = &quot;baja&quot; }
+  }
+}
+if ($Potencia -eq &quot;baja&quot;) { $Paralelo = 1 }
+Write-Host &quot;Potencia $Potencia&quot;
+
+# --- Convertir; la otra ventana va subiendo ---
+AbrirSubida
+$malos = @{}   # los que fallaron no se reintentan hasta que cambie el archivo
+function Marca($file) { $f = Get-Item -LiteralPath $file; &quot;$file|$($f.Length)|$($f.LastWriteTimeUtc.Ticks)&quot; }
+function Convertibles($lista) {
+  $lista | Where-Object { (Test-Path -LiteralPath $_.File) -and (Listo $_.File) -and -not $malos[(Marca $_.File)] }
+}
+# Vuelve a mirar TV\: ordena lo nuevo (solo lo que ya no se esta escribiendo) y calcula que falta
+function Revisar {
+  $plan = @(PlanOrden $Source)
+  Pendientes $plan $Source
+  if (-not $noOrdenar) {
+    $nuevos = @($plan | Where-Object { $_.A -and $_.A -ne $_.De -and (Listo $_.De) })
+    if ($nuevos.Count -gt 0) {
+      Write-Host &quot;Ordenando $($nuevos.Count) videos nuevos&quot;
+      Ordenar $nuevos $Source (Join-Path $PSScriptRoot &quot;renombrados.csv&quot;)
+    }
+  }
+  $f = @(Faltan $plan -Callado)
+  if ($piOk) { @{ Cola = @(Convertibles $f) } }
+}
+$revisar = $null
+if ($vigilar) { $revisar = { Revisar } }
+if ($Todo) { $r = Revisar; $faltan = @(if ($r) { $r.Cola }) }   # ordenar antes de empezar
+while ($true) {
+  $cola = @(Convertibles $faltan | Select-Object -First $Max)
+  if ($cola.Count -gt 0) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $fallos = @(Convertir $cola $Dest $video $Paralelo { AbrirSubida } $revisar)   # reabre la subida si se cerro
+    foreach ($e in $fallos) { $malos[(Marca $e.File)] = $true }
+    Write-Host (&quot;`nTerminado en {0:d\d\ hh\:mm\:ss}, fallos: {1}&quot; -f $sw.Elapsed, $fallos.Count)
+    $fallos | ForEach-Object { Write-Host &quot;  - $($_.Name)&quot; }
+  }
+  if (-not $vigilar) { break }
+  Write-Host &quot;`nVuelvo a mirar TV\ en $Cada min (cierra la ventana para salir).&quot;
+  Start-Sleep ($Cada * 60)
+  $r = Revisar
+  $faltan = @(if ($r) { $r.Cola })
+}
+$unico.ReleaseMutex()
+</code></pre></details>
+<details><summary>pi\server.js</summary><pre><code>const http = require(&quot;http&quot;);
+const fs = require(&quot;fs&quot;);
+const crypto = require(&quot;crypto&quot;);
+const zlib = require(&quot;zlib&quot;);
+
+const DATA = process.env.TV_DATA || &quot;/srv/tv/data&quot;;
+const PORT = Number(process.env.PORT) || 3000;
+const CAT = DATA + &quot;/catalogo.json&quot;;
+const CFG = DATA + &quot;/canales.json&quot;;
+
+const EST = DATA + &quot;/estado.json&quot;;
+const INFO = DATA + &quot;/info.json&quot;;   // titulos, sinopsis y faltantes (lo genera faltan.ps1 en el PC con TMDB; es opcional)
+
+const PAGE = fs.readFileSync(__dirname + &quot;/index.html&quot;);
+
+let state = null, stamp = &quot;&quot;;
+
+// info.json trae todos los capitulos emitidos; aqui se cruza con el catalogo de la Pi para saber lo que tiene y lo que falta
+const VACIO = { txt: &quot;{}&quot;, gz: zlib.gzipSync(&quot;{}&quot;), obj: { series: {}, eps: {} }, key: &quot;&quot; };
+let info = VACIO;
+function loadInfo(cat) {
+  try {
+    const key = fs.statSync(INFO).mtimeMs + &quot;-&quot; + stamp;
+    if (key === info.key) return info;
+    const obj = JSON.parse(fs.readFileSync(INFO, &quot;utf8&quot;));
+    for (const [k, s] of Object.entries(obj.series || {})) {
+      const falta = (s.todos || []).filter(id =&gt; !cat[k + &quot;/&quot; + id]);
+      s.total = (s.todos || []).length; s.tengo = s.total - falta.length;
+      s.faltan = falta.map(id =&gt; ({ id, t: ((obj.eps || {})[k + &quot;/&quot; + id] || {}).t || &quot;&quot; }));
+      delete s.todos;
+    }
+    const txt = JSON.stringify(obj);
+    info = { txt, gz: zlib.gzipSync(txt), obj, key };
+  } catch (e) { info = VACIO; }
+  return info;
+}
+
+const esc = s =&gt; String(s).replace(/[&lt;&gt;&amp;&quot;]/g, ch =&gt; ({ &quot;&lt;&quot;: &quot;&amp;lt;&quot;, &quot;&gt;&quot;: &quot;&amp;gt;&quot;, &quot;&amp;&quot;: &quot;&amp;amp;&quot;, &#39;&quot;&#39;: &quot;&amp;quot;&quot; }[ch]));
+
+// Orden aleatorio pero fijo: anadir un capitulo no cambia el orden relativo de los demas
+const mezcla = k =&gt; crypto.createHash(&quot;md5&quot;).update(k).digest(&quot;hex&quot;);
+
+// Donde va el canal en el segundo t (desde el anchor)
+function at(ch, t) {
+  const v = t + ch.off;
+  const cyc = Math.floor(v / ch.dur), tin = v - cyc * ch.dur;
+  let lo = 0, hi = ch.N - 1;
+  while (lo &lt; hi) { const m = (lo + hi + 1) &gt;&gt; 1; if (ch.flat[m].start &lt;= tin) lo = m; else hi = m - 1; }
+  return { cyc, lo, tin };
+}
+
+// Al cambiar el bucle (video nuevo), sigue el mismo capitulo en el mismo minuto
+// y los numeros HLS no retroceden
+function seguir(nu, old, t) {
+  const p = at(old, t), f = old.flat[p.lo], into = p.tin - old.epStart[f.n].start;
+  let n = -1;
+  nu.epStart.forEach((e, i) =&gt; { if (e.key === f.k &amp;&amp; (n &lt; 0 || Math.abs(i - f.n) &lt; Math.abs(n - f.n))) n = i; });
+  if (n &lt; 0) return Object.assign(nu, { off: old.off, seq: old.seq, dseq: old.dseq }); // el capitulo ya no esta
+  nu.off = nu.epStart[n].start + Math.min(into, nu.epStart[n].dur - 0.001) - t;
+  const q = at(nu, t);
+  nu.seq = p.cyc * old.N + p.lo + old.seq - (q.cyc * nu.N + q.lo);
+  nu.dseq = p.cyc * old.E + f.n + old.dseq - (q.cyc * nu.E + nu.flat[q.lo].n);
+}
+
+// Construye el bucle de un canal: bloques de N episodios por serie, hasta que
+// todas las series hayan dado una vuelta completa. &quot;orden&quot;: true = sin mezclar
+function build(c, cat) {
+  const by = {};
+  const orden = c.orden ? (a, b) =&gt; a.localeCompare(b, &quot;en&quot;, { numeric: true }) : (a, b) =&gt; mezcla(a).localeCompare(mezcla(b));
+  for (const k of Object.keys(cat).sort(orden)) (by[cat[k].serie] = by[cat[k].serie] || []).push(k);
+  const bl = (c.bloques || []).filter(b =&gt; by[b.serie]);
+  if (!bl.length) return null;
+  const need = new Set(bl.map(b =&gt; b.serie));
+  const ptr = {}, wrapped = new Set(), eps = [];
+  while (wrapped.size &lt; need.size &amp;&amp; eps.length &lt; 20000) {
+    for (const b of bl) {
+      const l = by[b.serie];
+      for (let i = 0; i &lt; (b.episodios || 1); i++) {
+        const p = ptr[b.serie] || 0;
+        eps.push(l[p]);
+        ptr[b.serie] = (p + 1) % l.length;
+        if (p + 1 === l.length) wrapped.add(b.serie);
+      }
+    }
+  }
+  const flat = [], epStart = [];
+  let t = 0;
+  eps.forEach((k, n) =&gt; {
+    const t0 = t;
+    cat[k].segs.forEach((d, j) =&gt; { flat.push({ k, j, d, n, start: t }); t += d; });
+    epStart.push({ key: k, start: t0, dur: t - t0 });
+  });
+  return { nombre: c.nombre || c.id, flat, epStart, E: eps.length, N: flat.length, dur: t };
+}
+
+function load() {
+  const s = fs.statSync(CAT).mtimeMs + &quot;-&quot; + fs.statSync(CFG).mtimeMs;
+  if (state &amp;&amp; s === stamp) return state;
+  const cat = JSON.parse(fs.readFileSync(CAT, &quot;utf8&quot;));
+  const cfg = JSON.parse(fs.readFileSync(CFG, &quot;utf8&quot;));
+  const anchor = Date.parse(cfg.anchor || &quot;2026-01-01T00:00:00Z&quot;) / 1000;
+  let target = 6;
+  for (const k in cat) for (const d of cat[k].segs) target = Math.max(target, Math.ceil(d));
+  const canales = {};
+  // shortcut: tras reiniciar solo se recupera el desfase; si el catalogo cambio con el servidor parado, hay un salto
+  let saved = {};
+  if (!state) try { saved = JSON.parse(fs.readFileSync(EST, &quot;utf8&quot;)); } catch (e) {}
+  const t = Date.now() / 1000 - anchor;
+  for (const c of cfg.canales || []) {
+    const b = build(c, cat);
+    if (!b) continue;
+    Object.assign(b, { off: 0, seq: 0, dseq: 0 }, saved[c.id]);
+    if (state &amp;&amp; state.canales[c.id]) seguir(b, state.canales[c.id], t);
+    canales[c.id] = b;
+  }
+  try {
+    const est = {};
+    for (const [id, c] of Object.entries(canales)) est[id] = { off: c.off, seq: c.seq, dseq: c.dseq };
+    fs.writeFileSync(EST, JSON.stringify(est));
+  } catch (e) { console.error(e); }
+  stamp = s;
+  state = { anchor, canales, target, cat };
+  return state;
+}
+
+// Lista HLS &quot;en directo&quot;: ventana de 6 trozos alrededor del que suena ahora
+function media(ch, st) {
+  const { cyc, lo } = at(ch, Date.now() / 1000 - st.anchor);
+  const g = cyc * ch.N + lo;
+  const g0 = Math.max(0, g - 2);
+  const seg = gg =&gt; { const c = Math.floor(gg / ch.N); const f = ch.flat[gg - c * ch.N]; return { f, ep: c * ch.E + f.n }; };
+  const o = [&quot;#EXTM3U&quot;, &quot;#EXT-X-VERSION:3&quot;, &quot;#EXT-X-TARGETDURATION:&quot; + st.target,
+    &quot;#EXT-X-MEDIA-SEQUENCE:&quot; + (g0 + ch.seq), &quot;#EXT-X-DISCONTINUITY-SEQUENCE:&quot; + (seg(g0).ep + ch.dseq)];
+  for (let gg = g0; gg &lt; g0 + 6; gg++) {
+    const f = seg(gg).f;
+    if (f.j === 0 &amp;&amp; gg &gt; g0) o.push(&quot;#EXT-X-DISCONTINUITY&quot;);
+    o.push(&quot;#EXTINF:&quot; + f.d.toFixed(3) + &quot;,&quot;, &quot;/media/&quot; + f.k + &quot;/seg_&quot; + String(f.j).padStart(3, &quot;0&quot;) + &quot;.ts&quot;);
+  }
+  return o.join(&quot;\n&quot;) + &quot;\n&quot;;
+}
+
+function m3u(st, host) {
+  let o = &#39;#EXTM3U x-tvg-url=&quot;http://&#39; + host + &#39;/guia.xml&quot;\n&#39;;
+  for (const [id, ch] of Object.entries(st.canales))
+    o += &#39;#EXTINF:-1 tvg-id=&quot;&#39; + id + &#39;&quot; tvg-name=&quot;&#39; + esc(ch.nombre) + &#39;&quot; tvg-logo=&quot;http://&#39; + host + &#39;/media/_img/&#39; + id + &#39;.jpg&quot; group-title=&quot;Argamasa TV&quot;,&#39; + ch.nombre + &quot;\nhttp://&quot; + host + &quot;/canal/&quot; + id + &quot;.m3u8\n&quot;;
+  return o;
+}
+
+function xmltv(st, host) {
+  const inf = loadInfo(st.cat).obj;
+  const now = Date.now() / 1000, from = now - 3600, to = now + 7 * 86400;
+  const fmt = s =&gt; new Date(s * 1000).toISOString().replace(/[-:T]/g, &quot;&quot;).slice(0, 14) + &quot; +0000&quot;;
+  let x = &#39;&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?&gt;\n&lt;tv generator-info-name=&quot;canal-tv&quot;&gt;\n&#39;;
+  for (const [id, ch] of Object.entries(st.canales)) x += &#39;&lt;channel id=&quot;&#39; + id + &#39;&quot;&gt;&lt;display-name&gt;&#39; + esc(ch.nombre) + &quot;&lt;/display-name&gt;&lt;/channel&gt;\n&quot;;
+  for (const [id, ch] of Object.entries(st.canales)) {
+    let c = Math.floor((from - st.anchor + ch.off) / ch.dur);
+    outer: for (;; c++) {
+      for (const e of ch.epStart) {
+        const a = st.anchor - ch.off + c * ch.dur + e.start, b = a + e.dur;
+        if (b &lt; from) continue;
+        if (a &gt; to) break outer;
+        const [serie, ep] = e.key.split(&quot;/&quot;), S = (inf.series || {})[serie], E = (inf.eps || {})[e.key], num = ep.toUpperCase();
+        x += &#39;&lt;programme start=&quot;&#39; + fmt(a) + &#39;&quot; stop=&quot;&#39; + fmt(b) + &#39;&quot; channel=&quot;&#39; + id + &#39;&quot;&gt;&lt;title lang=&quot;es&quot;&gt;&#39; + esc(S ? S.nombre : serie + &quot; &quot; + num) + &quot;&lt;/title&gt;&quot;;
+        if (S) x += &#39;&lt;sub-title lang=&quot;es&quot;&gt;&#39; + esc(num + (E &amp;&amp; E.t ? &quot; - &quot; + E.t : &quot;&quot;)) + &quot;&lt;/sub-title&gt;&quot;;
+        if (E &amp;&amp; E.s) x += &#39;&lt;desc lang=&quot;es&quot;&gt;&#39; + esc(E.s) + &quot;&lt;/desc&gt;&quot;;
+        if (S &amp;&amp; S.poster) x += &#39;&lt;icon src=&quot;http://&#39; + host + esc(S.poster) + &#39;&quot;/&gt;&#39;;
+        x += &#39;&lt;episode-num system=&quot;onscreen&quot;&gt;&#39; + num + &#39;&lt;/episode-num&gt;&lt;episode-num system=&quot;canal-tv&quot;&gt;&#39; + esc(e.key) + &quot;&lt;/episode-num&gt;&lt;/programme&gt;\n&quot;;
+      }
+    }
+  }
+  return x + &quot;&lt;/tv&gt;\n&quot;;
+}
+
+function send(res, code, type, body) {
+  res.writeHead(code, { &quot;Content-Type&quot;: type, &quot;Cache-Control&quot;: &quot;no-cache&quot;, &quot;Access-Control-Allow-Origin&quot;: &quot;*&quot; });
+  res.end(body);
+}
+
+http.createServer((req, res) =&gt; {
+  try {
+    const p = new URL(req.url, &quot;http://x&quot;).pathname;
+    const host = req.headers.host || &quot;localhost&quot;;
+    const st = load();
+    if (p.startsWith(&quot;/canal/&quot;) &amp;&amp; p.endsWith(&quot;.m3u8&quot;)) {
+      const ch = st.canales[p.slice(7, -5)];
+      if (!ch) return send(res, 404, &quot;text/plain&quot;, &quot;canal no encontrado&quot;);
+      return send(res, 200, &quot;application/vnd.apple.mpegurl&quot;, media(ch, st));
+    }
+    if (p === &quot;/playlist.m3u&quot;) return send(res, 200, &quot;audio/x-mpegurl&quot;, m3u(st, host));
+    if (p === &quot;/guia.xml&quot;) return send(res, 200, &quot;application/xml; charset=utf-8&quot;, xmltv(st, host));
+    if (p === &quot;/canales.json&quot;) return send(res, 200, &quot;application/json&quot;, JSON.stringify(Object.entries(st.canales).map(([id, c]) =&gt; ({ id, nombre: c.nombre }))));
+    if (p === &quot;/info.json&quot;) {
+      const i = loadInfo(st.cat), gz = /\bgzip\b/.test(req.headers[&quot;accept-encoding&quot;] || &quot;&quot;);
+      res.writeHead(200, { &quot;Content-Type&quot;: &quot;application/json; charset=utf-8&quot;, &quot;Cache-Control&quot;: &quot;no-cache&quot;, &quot;Access-Control-Allow-Origin&quot;: &quot;*&quot;, ...(gz &amp;&amp; { &quot;Content-Encoding&quot;: &quot;gzip&quot; }), Vary: &quot;Accept-Encoding&quot; });
+      return res.end(gz ? i.gz : i.txt);
+    }
+    if (p === &quot;/&quot;) return send(res, 200, &quot;text/html; charset=utf-8&quot;, PAGE);
+    send(res, 404, &quot;text/plain&quot;, &quot;no existe&quot;);
+  } catch (e) {
+    console.error(e);
+    send(res, 500, &quot;text/plain&quot;, String(e.message));
+  }
+}).listen(PORT, &quot;127.0.0.1&quot;, () =&gt; console.log(&quot;canal-tv escuchando en &quot; + PORT));
+</code></pre></details>
+<details><summary>scripts\app.ps1</summary><pre><code># Ventana de Argamasa TV: lanza tv.ps1 (convertir y subir) sin consolas y ensena como va.
+# Solo ASCII (Windows PowerShell 5.1); los acentos van como &amp;#...; en el XAML.
+param([switch]$Test, [string]$Foto)  # -Foto: guarda una captura de la ventana con datos de ejemplo
+$raiz = Split-Path $PSScriptRoot
+$hls = Join-Path $raiz &quot;hls&quot;
+$tv = Join-Path $PSScriptRoot &quot;tv.ps1&quot;
+
+# Traduce una linea de tv.ps1 a lo que hay que cambiar en la ventana
+function Leer([string]$l) {
+  if ($l -match &#39;convirtiendo (\S+( \(reemplazo\))?)\s+&lt;-&#39;) { return @{ Estado = &quot;Convirtiendo&quot;; Log = &quot;Empieza $($Matches[1])&quot; } }
+  if ($l -match &#39;^Listo (\S+)\s+(\d+)/(\d+), quedan ~(.+)$&#39;) { return @{ Hechos = [int]$Matches[2]; Total = [int]$Matches[3]; Resto = $Matches[4]; Log = &quot;Listo $($Matches[1])&quot; } }
+  if ($l -match &#39;^Subiendo (\S+)&#39;) { return @{ Estado = &quot;Subiendo $($Matches[1])&quot;; Log = &quot;Subiendo $($Matches[1])&quot; } }
+  if ($l -match &#39;^OK en la Pi: (\S+)&#39;) { return @{ Log = &quot;En la Pi: $($Matches[1])&quot; } }
+  if ($l -match &#39;^Cola vacia&#39;) { return @{ Estado = &quot;Esperando videos convertidos&quot; } }
+  if ($l -match &#39;^Vuelvo a mirar&#39;) { return @{ Estado = &quot;Todo convertido. Esperando videos nuevos&quot; } }
+  if ($l -match &#39;^Subida terminada&#39;) { return @{ Estado = &quot;Subida terminada&quot;; Log = $l } }
+  if ($l -match &#39;^(ADVERTENCIA|WARNING|Ya hay otra|No se pudo|Falta |No existe)&#39;) { return @{ Log = $l; Aviso = $true } }
+  if ($l -match &#39;^(Ordenando|Anadido|Video:|Potencia|Por convertir)&#39;) { return @{ Log = $l } }
+}
+
+# faltan.json -&gt; filas para la lista (solo lectura; sin archivo o roto = $null)
+function Filas([string]$ruta) {
+  if (-not (Test-Path -LiteralPath $ruta)) { return $null }
+  try { $j = Get-Content -LiteralPath $ruta -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
+  if (-not $j -or $null -eq $j.series) { return $null }
+  [pscustomobject]@{ Generado = $j.generado; Filas = @($j.series | ForEach-Object {
+    $f = @($_.faltan)
+    [pscustomobject]@{ Nombre = $_.nombre; Tengo = [int]$_.tengo; Total = [int]$_.total; Faltan = $f.Count; Ids = $f
+      Temps = @($_.temporadas | ForEach-Object { &quot;Temporada $($_.n): $($_.tengo)/$($_.total)&quot; + $(if (@($_.faltan).Count) { &quot;   faltan &quot; + (@($_.faltan) -join &quot;, &quot;) }) }) }
+  }) }
+}
+
+# Procesos que dejo una ventana anterior (los lanza Lanzar, por cmd): bloquean los de esta
+function Sobras($procesos) {
+  $procesos | Where-Object { $_.Name -eq &#39;cmd.exe&#39; -and $_.CommandLine -match &#39;tv\.ps1&quot;? -(Todo|Subir)&#39; }
+}
+
+if ($Test) {
+  $p = @([pscustomobject]@{ Name = &quot;cmd.exe&quot;; CommandLine = &#39;cmd /d /c &quot;powershell -File &quot;D:\x\tv.ps1&quot; -Todo -SinSubida &gt; &quot;a.log&quot;&quot;&#39; },
+         [pscustomobject]@{ Name = &quot;powershell.exe&quot;; CommandLine = &#39;powershell -NoExit -File &quot;D:\x\tv.ps1&quot; -Subir&#39; })
+  if (@(Sobras $p).Count -ne 1) { throw &quot;Sobras mal&quot; }
+  $a = Leer &quot;Listo futurama/s03e17   156/368, quedan ~0d 02:50h&quot;
+  if ($a.Hechos -ne 156 -or $a.Total -ne 368 -or $a.Resto -ne &quot;0d 02:50h&quot;) { throw &quot;Leer Listo mal&quot; }
+  if ((Leer &quot;[157/368] convirtiendo southpark/s04e01  &lt;-  x.avi&quot;).Estado -ne &quot;Convirtiendo&quot;) { throw &quot;Leer convirtiendo mal&quot; }
+  if (-not (Leer &quot;ADVERTENCIA: FALLO al convertir&quot;).Aviso -or (Leer &quot;[mpeg4 @ 01] marker&quot;)) { throw &quot;Leer ruido mal&quot; }
+  if ((Leer &quot;[1/9] convirtiendo a/s01e01 (reemplazo)  &lt;-  x.avi&quot;).Log -ne &quot;Empieza a/s01e01 (reemplazo)&quot;) { throw &quot;Leer reemplazo mal&quot; }
+  $tj = Join-Path $env:TEMP &quot;argamasa-faltan-test.json&quot;
+  &#39;{&quot;generado&quot;:&quot;2026-01-02 03:04&quot;,&quot;series&quot;:[{&quot;carpeta&quot;:&quot;F&quot;,&quot;nombre&quot;:&quot;Futurama&quot;,&quot;tmdb&quot;:615,&quot;tengo&quot;:1,&quot;total&quot;:2,&quot;faltan&quot;:[&quot;s01e02&quot;],&quot;temporadas&quot;:[{&quot;n&quot;:1,&quot;tengo&quot;:1,&quot;total&quot;:2,&quot;faltan&quot;:[&quot;s01e02&quot;]}]},{&quot;carpeta&quot;:&quot;G&quot;,&quot;nombre&quot;:&quot;G&quot;,&quot;tmdb&quot;:1,&quot;tengo&quot;:0,&quot;total&quot;:0,&quot;faltan&quot;:[],&quot;temporadas&quot;:[]}]}&#39; | Set-Content -LiteralPath $tj -Encoding UTF8
+  $r = Filas $tj; Remove-Item -LiteralPath $tj
+  if ($r.Filas.Count -ne 2 -or $r.Filas[0].Faltan -ne 1 -or $r.Filas[0].Ids[0] -ne &quot;s01e02&quot; -or $r.Filas[0].Temps[0] -ne &quot;Temporada 1: 1/2   faltan s01e02&quot; -or $r.Filas[1].Faltan -ne 0) { throw &quot;Filas mal&quot; }
+  if ($null -ne (Filas (Join-Path $env:TEMP &quot;no-existe-faltan.json&quot;))) { throw &quot;Filas sin archivo mal&quot; }
+  Write-Host &quot;Test OK&quot;; exit 0
+}
+
+Add-Type -AssemblyName PresentationFramework
+$errores = Join-Path $env:TEMP &quot;argamasa-error.log&quot;
+$una = New-Object Threading.Mutex($false, &quot;canal-tv-app&quot;)
+if (-not $Foto) {
+  try { $mia = $una.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mia = $true }
+  if (-not $mia) { [void][Windows.MessageBox]::Show(&quot;Argamasa TV ya esta abierta. Mira en la barra de tareas.&quot;, &quot;Argamasa TV&quot;); exit }
+}
+[xml]$xaml = @&#39;
+&lt;Window xmlns=&quot;http://schemas.microsoft.com/winfx/2006/xaml/presentation&quot; xmlns:x=&quot;http://schemas.microsoft.com/winfx/2006/xaml&quot;
+  Title=&quot;Argamasa TV&quot; Width=&quot;980&quot; Height=&quot;660&quot; MinWidth=&quot;760&quot; MinHeight=&quot;480&quot; Background=&quot;#0E0F14&quot; FontFamily=&quot;Segoe UI&quot; WindowStartupLocation=&quot;CenterScreen&quot;&gt;
+  &lt;Window.Resources&gt;
+    &lt;Style TargetType=&quot;TextBlock&quot;&gt;&lt;Setter Property=&quot;Foreground&quot; Value=&quot;#F2F2F5&quot;/&gt;&lt;/Style&gt;
+    &lt;Style TargetType=&quot;RadioButton&quot;&gt;&lt;Setter Property=&quot;Foreground&quot; Value=&quot;#F2F2F5&quot;/&gt;&lt;Setter Property=&quot;VerticalContentAlignment&quot; Value=&quot;Center&quot;/&gt;&lt;Setter Property=&quot;Margin&quot; Value=&quot;0,0,16,0&quot;/&gt;&lt;/Style&gt;
+    &lt;Style TargetType=&quot;ProgressBar&quot;&gt;&lt;Setter Property=&quot;Height&quot; Value=&quot;8&quot;/&gt;&lt;Setter Property=&quot;Foreground&quot; Value=&quot;#FFD23F&quot;/&gt;&lt;Setter Property=&quot;Background&quot; Value=&quot;#2A2D3A&quot;/&gt;&lt;Setter Property=&quot;BorderThickness&quot; Value=&quot;0&quot;/&gt;&lt;/Style&gt;
+    &lt;Style TargetType=&quot;ListBox&quot;&gt;&lt;Setter Property=&quot;Background&quot; Value=&quot;Transparent&quot;/&gt;&lt;Setter Property=&quot;BorderThickness&quot; Value=&quot;0&quot;/&gt;&lt;Setter Property=&quot;Foreground&quot; Value=&quot;#C9CCD8&quot;/&gt;&lt;Setter Property=&quot;ScrollViewer.HorizontalScrollBarVisibility&quot; Value=&quot;Disabled&quot;/&gt;&lt;Setter Property=&quot;HorizontalContentAlignment&quot; Value=&quot;Stretch&quot;/&gt;&lt;/Style&gt;
+    &lt;Style x:Key=&quot;Panel&quot; TargetType=&quot;Border&quot;&gt;&lt;Setter Property=&quot;Background&quot; Value=&quot;#1A1C25&quot;/&gt;&lt;Setter Property=&quot;CornerRadius&quot; Value=&quot;12&quot;/&gt;&lt;Setter Property=&quot;Padding&quot; Value=&quot;18&quot;/&gt;&lt;/Style&gt;
+  &lt;/Window.Resources&gt;
+  &lt;DockPanel Margin=&quot;18&quot;&gt;
+    &lt;StackPanel DockPanel.Dock=&quot;Top&quot; Orientation=&quot;Horizontal&quot; Margin=&quot;0,0,0,12&quot;&gt;
+      &lt;RadioButton x:Name=&quot;VerCanal&quot; Content=&quot;Conversi&amp;#243;n&quot; IsChecked=&quot;True&quot;/&gt;
+      &lt;RadioButton x:Name=&quot;VerSeries&quot; Content=&quot;Mis series&quot;/&gt;
+    &lt;/StackPanel&gt;
+    &lt;DockPanel DockPanel.Dock=&quot;Top&quot; Margin=&quot;0,0,0,16&quot;&gt;
+      &lt;Button x:Name=&quot;Boton&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Empezar&quot; Padding=&quot;28,10&quot; FontSize=&quot;15&quot; FontWeight=&quot;Bold&quot; Background=&quot;#FFD23F&quot; Foreground=&quot;#111111&quot; BorderThickness=&quot;0&quot;/&gt;
+      &lt;Button x:Name=&quot;Formato&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Revisar formato&quot; Padding=&quot;14,10&quot; Margin=&quot;0,0,12,0&quot; ToolTip=&quot;Para videos que salen aplastados. Con la conversi&amp;#243;n parada&quot;/&gt;
+      &lt;StackPanel DockPanel.Dock=&quot;Right&quot; Orientation=&quot;Horizontal&quot; Margin=&quot;0,0,12,0&quot;&gt;
+        &lt;TextBlock Text=&quot;Potencia&quot; VerticalAlignment=&quot;Center&quot; Foreground=&quot;#A9ADBD&quot; Margin=&quot;0,0,12,0&quot;/&gt;
+        &lt;RadioButton x:Name=&quot;Alta&quot; Content=&quot;Alta&quot; IsChecked=&quot;True&quot; ToolTip=&quot;A tope: dos cap&amp;#237;tulos a la vez&quot;/&gt;
+        &lt;RadioButton x:Name=&quot;Baja&quot; Content=&quot;Baja&quot; ToolTip=&quot;En segundo plano: se calienta menos y tarda m&amp;#225;s&quot;/&gt;
+      &lt;/StackPanel&gt;
+      &lt;TextBlock FontSize=&quot;26&quot; FontWeight=&quot;Bold&quot;&gt;Argamasa &lt;Run Foreground=&quot;#FFD23F&quot;&gt;TV&lt;/Run&gt;&lt;/TextBlock&gt;
+    &lt;/DockPanel&gt;
+    &lt;Grid&gt;
+    &lt;Grid x:Name=&quot;VistaCanal&quot;&gt;
+      &lt;Grid.ColumnDefinitions&gt;&lt;ColumnDefinition/&gt;&lt;ColumnDefinition Width=&quot;16&quot;/&gt;&lt;ColumnDefinition/&gt;&lt;/Grid.ColumnDefinitions&gt;
+      &lt;Border Style=&quot;{StaticResource Panel}&quot;&gt;
+        &lt;DockPanel&gt;
+          &lt;StackPanel DockPanel.Dock=&quot;Top&quot;&gt;
+            &lt;TextBlock Text=&quot;CONVERSI&amp;#211;N&quot; FontWeight=&quot;Bold&quot; Foreground=&quot;#FFD23F&quot;/&gt;
+            &lt;TextBlock x:Name=&quot;CEstado&quot; Text=&quot;Parado&quot; FontSize=&quot;19&quot; Margin=&quot;0,4,0,10&quot; TextWrapping=&quot;Wrap&quot;/&gt;
+            &lt;ProgressBar x:Name=&quot;Barra&quot;/&gt;
+            &lt;TextBlock x:Name=&quot;CResto&quot; Text=&quot; &quot; Foreground=&quot;#A9ADBD&quot; Margin=&quot;0,6,0,8&quot;/&gt;
+            &lt;ListBox x:Name=&quot;CAhora&quot; MinHeight=&quot;56&quot;/&gt;
+            &lt;TextBlock Text=&quot;Actividad&quot; Foreground=&quot;#A9ADBD&quot; Margin=&quot;0,10,0,4&quot;/&gt;
+          &lt;/StackPanel&gt;
+          &lt;ListBox x:Name=&quot;CLog&quot;/&gt;
+        &lt;/DockPanel&gt;
+      &lt;/Border&gt;
+      &lt;Border Grid.Column=&quot;2&quot; Style=&quot;{StaticResource Panel}&quot;&gt;
+        &lt;DockPanel&gt;
+          &lt;StackPanel DockPanel.Dock=&quot;Top&quot;&gt;
+            &lt;TextBlock Text=&quot;SUBIDA A LA PI&quot; FontWeight=&quot;Bold&quot; Foreground=&quot;#FFD23F&quot;/&gt;
+            &lt;TextBlock x:Name=&quot;SEstado&quot; Text=&quot;Parado&quot; FontSize=&quot;19&quot; Margin=&quot;0,4,0,10&quot; TextWrapping=&quot;Wrap&quot;/&gt;
+            &lt;TextBlock x:Name=&quot;SCola&quot; Text=&quot;En cola: 0&quot; Foreground=&quot;#A9ADBD&quot; Margin=&quot;0,0,0,8&quot;/&gt;
+            &lt;ListBox x:Name=&quot;SLista&quot; Height=&quot;90&quot;/&gt;
+            &lt;TextBlock Text=&quot;Actividad&quot; Foreground=&quot;#A9ADBD&quot; Margin=&quot;0,10,0,4&quot;/&gt;
+          &lt;/StackPanel&gt;
+          &lt;ListBox x:Name=&quot;SLog&quot;/&gt;
+        &lt;/DockPanel&gt;
+      &lt;/Border&gt;
+    &lt;/Grid&gt;
+    &lt;Border x:Name=&quot;VistaSeries&quot; Style=&quot;{StaticResource Panel}&quot; Visibility=&quot;Collapsed&quot;&gt;
+      &lt;DockPanel&gt;
+        &lt;DockPanel DockPanel.Dock=&quot;Top&quot; Margin=&quot;0,0,0,10&quot;&gt;
+          &lt;Button x:Name=&quot;VerFalta&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Ver lo que falta&quot; Padding=&quot;14,8&quot; Margin=&quot;12,0,0,0&quot;/&gt;
+          &lt;Button x:Name=&quot;Actualizar&quot; DockPanel.Dock=&quot;Right&quot; Content=&quot;Actualizar&quot; Padding=&quot;14,8&quot; Background=&quot;#FFD23F&quot; Foreground=&quot;#111111&quot; BorderThickness=&quot;0&quot; FontWeight=&quot;Bold&quot;/&gt;
+          &lt;StackPanel&gt;
+            &lt;TextBlock Text=&quot;MIS SERIES&quot; FontWeight=&quot;Bold&quot; Foreground=&quot;#FFD23F&quot;/&gt;
+            &lt;TextBlock x:Name=&quot;FEstado&quot; Text=&quot;Sin datos, pulsa Actualizar&quot; Foreground=&quot;#A9ADBD&quot; Margin=&quot;0,4,0,0&quot; TextWrapping=&quot;Wrap&quot;/&gt;
+          &lt;/StackPanel&gt;
+        &lt;/DockPanel&gt;
+        &lt;Grid&gt;
+          &lt;Grid.ColumnDefinitions&gt;&lt;ColumnDefinition Width=&quot;1.4*&quot;/&gt;&lt;ColumnDefinition Width=&quot;16&quot;/&gt;&lt;ColumnDefinition Width=&quot;*&quot;/&gt;&lt;/Grid.ColumnDefinitions&gt;
+          &lt;ListBox x:Name=&quot;FLista&quot;/&gt;
+          &lt;DockPanel Grid.Column=&quot;2&quot;&gt;
+            &lt;TextBlock x:Name=&quot;FTitulo&quot; DockPanel.Dock=&quot;Top&quot; Text=&quot; &quot; FontSize=&quot;19&quot; FontWeight=&quot;Bold&quot; Margin=&quot;0,0,0,8&quot; TextWrapping=&quot;Wrap&quot;/&gt;
+            &lt;ListBox x:Name=&quot;FDetalle&quot;/&gt;
+          &lt;/DockPanel&gt;
+        &lt;/Grid&gt;
+      &lt;/DockPanel&gt;
+    &lt;/Border&gt;
+    &lt;/Grid&gt;
+  &lt;/DockPanel&gt;
+&lt;/Window&gt;
+&#39;@
+$win = [Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $xaml))
+$ui = @{}
+&quot;Boton&quot;,&quot;Formato&quot;,&quot;Alta&quot;,&quot;Baja&quot;,&quot;CEstado&quot;,&quot;Barra&quot;,&quot;CResto&quot;,&quot;CAhora&quot;,&quot;CLog&quot;,&quot;SEstado&quot;,&quot;SCola&quot;,&quot;SLista&quot;,&quot;SLog&quot;,&quot;VerCanal&quot;,&quot;VerSeries&quot;,&quot;VistaCanal&quot;,&quot;VistaSeries&quot;,&quot;VerFalta&quot;,&quot;Actualizar&quot;,&quot;FEstado&quot;,&quot;FLista&quot;,&quot;FTitulo&quot;,&quot;FDetalle&quot; | ForEach-Object { $ui[$_] = $win.FindName($_) }
+
+$oem = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+$conv = @{ P = $null; Log = Join-Path $env:TEMP &quot;argamasa-convertir.log&quot;; Pos = 0; Resto = &quot;&quot;; Estado = &quot;CEstado&quot;; Lista = &quot;CLog&quot; }
+$sub = @{ P = $null; Log = Join-Path $env:TEMP &quot;argamasa-subir.log&quot;; Pos = 0; Resto = &quot;&quot;; Estado = &quot;SEstado&quot;; Lista = &quot;SLog&quot; }
+
+function Vivo($t) { $t.P -and -not $t.P.HasExited }
+function Apuntar($lista, [string]$texto, [bool]$aviso) {
+  $i = New-Object Windows.Controls.TextBlock
+  $i.Text = &quot;$(Get-Date -Format HH:mm)  $texto&quot;; $i.TextWrapping = &quot;Wrap&quot;
+  if ($aviso) { $i.Foreground = &quot;#FF8A7A&quot; }
+  $ui[$lista].Items.Insert(0, $i)
+  while ($ui[$lista].Items.Count -gt 200) { $ui[$lista].Items.RemoveAt(200) }
+}
+
+# cmd redirige todo (tambien ffmpeg) a un archivo; sin ventana
+function Lanzar($t, [string]$argumentos) {
+  Set-Content -LiteralPath $t.Log -Value $null
+  $t.Pos = 0; $t.Resto = &quot;&quot;
+  $linea = &quot;/d /c `&quot;powershell -NoProfile -ExecutionPolicy Bypass -File `&quot;$tv`&quot; $argumentos &gt; `&quot;$($t.Log)`&quot; 2&gt;&amp;1`&quot;&quot;
+  $t.P = Start-Process cmd.exe -ArgumentList $linea -WindowStyle Hidden -PassThru
+}
+
+function Seguir($t) {
+  if (-not (Test-Path -LiteralPath $t.Log)) { return }
+  $f = [IO.File]::Open($t.Log, &#39;Open&#39;, &#39;Read&#39;, &#39;ReadWrite&#39;)
+  [void]$f.Seek($t.Pos, &#39;Begin&#39;)
+  $r = New-Object IO.StreamReader($f, $oem)
+  $texto = $t.Resto + $r.ReadToEnd(); $t.Pos = $f.Position; $r.Close()
+  $lineas = $texto -split &quot;`r?`n&quot;; $t.Resto = $lineas[-1]
+  foreach ($l in ($lineas | Select-Object -SkipLast 1)) {
+    $x = Leer $l
+    if (-not $x) { continue }
+    if ($x.Estado) { $ui[$t.Estado].Text = $x.Estado }
+    if ($x.Total) { $ui.Barra.Maximum = $x.Total; $ui.Barra.Value = $x.Hechos; $ui.CResto.Text = &quot;$($x.Hechos) de $($x.Total), quedan ~$($x.Resto)&quot; }
+    if ($x.Log) { Apuntar $t.Lista $x.Log ([bool]$x.Aviso) }
+  }
+}
+
+# Lo que se esta convirtiendo y la cola se ven en hls\ (cada trozo son 6 s)
+function MirarDisco {
+  $ui.CAhora.Items.Clear(); $ui.SLista.Items.Clear()
+  $otraVez = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot &quot;rehacer.txt&quot;) -ErrorAction SilentlyContinue)
+  $caps = @(Get-ChildItem -LiteralPath $hls -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue })
+  foreach ($c in ($caps | Where-Object Name -like &#39;*.tmp&#39;)) {
+    $min = [Math]::Floor(@(Get-ChildItem -LiteralPath $c.FullName -Filter *.ts -ErrorAction SilentlyContinue).Count * 6 / 60)
+    [void]$ui.CAhora.Items.Add(&quot;$($c.Parent.Name)  $(($c.Name -replace &#39;\.tmp$&#39;).ToUpper())  -  $min min hechos$(if ($otraVez -contains &quot;$($c.Parent.Name)/$($c.Name -replace &#39;\.tmp$&#39;)&quot;) { &#39;  (reemplazo)&#39; })&quot;)
+  }
+  $cola = @($caps | Where-Object Name -notlike &#39;*.tmp&#39; | Sort-Object CreationTime)
+  $ui.SCola.Text = &quot;En cola: $($cola.Count)&quot;
+  foreach ($c in $cola) { [void]$ui.SLista.Items.Add(&quot;$($c.Parent.Name)  $($c.Name.ToUpper())$(if ($otraVez -contains &quot;$($c.Parent.Name)/$($c.Name)&quot;) { &#39;  (reemplazo)&#39; })&quot;) }
+}
+
+function Parar {
+  foreach ($t in $conv, $sub) {
+    if (Vivo $t) { &amp; taskkill.exe /PID $t.P.Id /T /F | Out-Null }   # solo el arbol que ha lanzado esta ventana
+    $t.P = $null
+  }
+}
+
+# $false si hay sobras y el usuario prefiere no pararlas
+function Limpio {
+  $s = @(Sobras (Get-CimInstance Win32_Process -Filter &quot;Name=&#39;cmd.exe&#39;&quot;))
+  if ($s.Count -eq 0) { return $true }
+  $r = [Windows.MessageBox]::Show(&quot;Sigue en marcha una conversion o subida de una ventana anterior. Pararla? Lo que este a medias se repite.&quot;, &quot;Argamasa TV&quot;, &quot;YesNo&quot;, &quot;Question&quot;)
+  if ($r -ne &quot;Yes&quot;) { return $false }
+  foreach ($x in $s) { &amp; taskkill.exe /PID $x.ProcessId /T /F | Out-Null }
+  Start-Sleep -Seconds 1
+  return $true
+}
+
+function Poner([bool]$enMarcha) {
+  $ui.Boton.Content = if ($enMarcha) { &quot;Parar&quot; } else { &quot;Empezar&quot; }
+  $ui.Alta.IsEnabled = -not $enMarcha; $ui.Baja.IsEnabled = -not $enMarcha; $ui.Formato.IsEnabled = -not $enMarcha
+}
+
+$reloj = New-Object Windows.Threading.DispatcherTimer
+$reloj.Interval = [TimeSpan]::FromSeconds(2)
+$script:vueltas = 0
+$reloj.Add_Tick({
+  Seguir $conv; Seguir $sub; MirarDisco
+  if (-not $conv.P) { return }
+  $script:vueltas++
+  if (Vivo $conv) {
+    # la subida arranca cuando la conversion ya esta en marcha, y se reabre si se cae
+    if ($script:vueltas % 15 -eq 3 -and -not (Vivo $sub)) { Lanzar $sub &quot;-Subir&quot; }   # reintenta cada 30 s
+  } elseif (-not (Vivo $sub)) {
+    $conv.P = $null; Poner $false
+    $ui.CEstado.Text = &quot;Se ha parado. Mira Actividad&quot;; $ui.SEstado.Text = &quot;Parado&quot;
+  }
+})
+
+$ui.Boton.Add_Click({
+  if ($conv.P) {
+    Parar; Poner $false
+    $ui.CEstado.Text = &quot;Parado&quot;; $ui.SEstado.Text = &quot;Parado&quot;; MirarDisco
+  } else {
+    if (-not (Limpio)) { return }
+    $potencia = if ($ui.Baja.IsChecked) { &quot;baja&quot; } else { &quot;alta&quot; }
+    $script:vueltas = 0
+    $ui.CEstado.Text = &quot;Revisando videos...&quot;; $ui.SEstado.Text = &quot;Preparando...&quot;
+    Lanzar $conv &quot;-Todo -SinSubida -Potencia $potencia&quot;
+    Poner $true
+  }
+})
+
+$ui.Formato.Add_Click({
+  Start-Process powershell -WindowStyle Hidden -ArgumentList &quot;-NoProfile -ExecutionPolicy Bypass -File `&quot;$(Join-Path $PSScriptRoot &#39;formato.ps1&#39;)`&quot;&quot;
+})
+
+# Mis series: faltan.json lo escribe faltan.ps1; aqui solo se lee
+$fJson = Join-Path $PSScriptRoot &quot;faltan.json&quot;
+$fHtml = Join-Path $raiz &quot;docs\faltan.html&quot;
+$fal = @{ P = $null }
+function MostrarSeries($datos) {
+  $ui.FLista.Items.Clear(); $ui.FDetalle.Items.Clear(); $ui.FTitulo.Text = &quot; &quot;
+  if (-not $datos) { $ui.FEstado.Text = &quot;Sin datos, pulsa Actualizar&quot;; return }
+  $ui.FEstado.Text = &quot;Actualizado $($datos.Generado)&quot;
+  foreach ($r in $datos.Filas) {
+    $g = New-Object Windows.Controls.Grid; $g.Margin = &quot;0,0,0,10&quot;; $g.Tag = $r
+    $g.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition)); $g.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{ Width = &quot;Auto&quot; }))
+    foreach ($n in 0, 1, 2) { $g.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition -Property @{ Height = &quot;Auto&quot; })) }
+    $a = New-Object Windows.Controls.TextBlock; $a.Text = $r.Nombre; $a.FontWeight = &quot;SemiBold&quot;; $a.Foreground = &quot;#F2F2F5&quot;
+    $b = New-Object Windows.Controls.TextBlock; $b.Text = &quot;$($r.Tengo)/$($r.Total)   $(if ($r.Faltan) { &quot;faltan $($r.Faltan)&quot; } else { &#39;completa&#39; })&quot;; $b.Foreground = &quot;#A9ADBD&quot;; $b.Margin = &quot;12,0,0,0&quot;
+    $p = New-Object Windows.Controls.ProgressBar; $p.Maximum = [Math]::Max($r.Total, 1); $p.Value = $r.Tengo; $p.Margin = &quot;0,4,0,0&quot;
+    [Windows.Controls.Grid]::SetColumn($b, 1); [Windows.Controls.Grid]::SetRow($p, 1); [Windows.Controls.Grid]::SetColumnSpan($p, 2)
+    foreach ($x in $a, $b, $p) { [void]$g.Children.Add($x) }
+    [void]$ui.FLista.Items.Add($g)
+  }
+}
+function CargarSeries { MostrarSeries (Filas $fJson) }
+$ui.FLista.Add_SelectionChanged({
+  $ui.FDetalle.Items.Clear()
+  $g = $ui.FLista.SelectedItem
+  if (-not $g) { return }
+  $r = $g.Tag; $ui.FTitulo.Text = $r.Nombre
+  foreach ($t in $r.Temps) { $i = New-Object Windows.Controls.TextBlock; $i.Text = $t; $i.TextWrapping = &quot;Wrap&quot;; $i.Margin = &quot;0,0,0,4&quot;; [void]$ui.FDetalle.Items.Add($i) }
+  if ($r.Ids.Count) { $i = New-Object Windows.Controls.TextBlock; $i.Text = &quot;Faltan: &quot; + ($r.Ids -join &quot;, &quot;); $i.TextWrapping = &quot;Wrap&quot;; $i.Foreground = &quot;#FFD23F&quot;; $i.Margin = &quot;0,8,0,0&quot;; [void]$ui.FDetalle.Items.Add($i) }
+})
+function Cambiar { $s = [bool]$ui.VerSeries.IsChecked; $ui.VistaSeries.Visibility = if ($s) { &quot;Visible&quot; } else { &quot;Collapsed&quot; }; $ui.VistaCanal.Visibility = if ($s) { &quot;Collapsed&quot; } else { &quot;Visible&quot; } }
+$ui.VerCanal.Add_Checked({ Cambiar }); $ui.VerSeries.Add_Checked({ Cambiar })
+$ui.Actualizar.Add_Click({
+  $s = Join-Path $PSScriptRoot &quot;faltan.ps1&quot;
+  if (-not (Test-Path -LiteralPath $s)) { $ui.FEstado.Text = &quot;Falta scripts\faltan.ps1&quot;; return }
+  $ui.Actualizar.IsEnabled = $false; $ui.FEstado.Text = &quot;Actualizando... (puede tardar un poco)&quot;
+  $fal.P = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList &quot;-NoProfile -ExecutionPolicy Bypass -File `&quot;$s`&quot;&quot;
+})
+$ui.VerFalta.Add_Click({
+  if (Test-Path -LiteralPath $fHtml) { Start-Process $fHtml } else { $ui.FEstado.Text = &quot;Aun no hay docs\faltan.html, pulsa Actualizar&quot; }
+})
+$relojF = New-Object Windows.Threading.DispatcherTimer
+$relojF.Interval = [TimeSpan]::FromSeconds(2)
+$relojF.Add_Tick({
+  if (-not $fal.P -or -not $fal.P.HasExited) { return }
+  $mal = $fal.P.ExitCode; $fal.P = $null; $ui.Actualizar.IsEnabled = $true
+  CargarSeries
+  if ($mal) { $ui.FEstado.Text = &quot;faltan.ps1 ha fallado (codigo $mal). &quot; + $ui.FEstado.Text }
+})
+$relojF.Start()
+
+$win.Add_Closing({
+  param($s, $e)
+  if ((Vivo $conv) -or (Vivo $sub)) {
+    $r = [Windows.MessageBox]::Show(&quot;Se va a parar la conversion y la subida. Lo que este a medias se repite la proxima vez. Cerrar?&quot;, &quot;Argamasa TV&quot;, &quot;YesNo&quot;, &quot;Question&quot;)
+    if ($r -ne &quot;Yes&quot;) { $e.Cancel = $true; return }
+    Parar
+  }
+})
+
+MirarDisco; CargarSeries
+if ($Foto) {
+  if ($Foto -match &#39;series&#39;) { $ui.VerSeries.IsChecked = $true }
+  Poner $true
+  $ui.CEstado.Text = &quot;Convirtiendo&quot;; $ui.Barra.Maximum = 344; $ui.Barra.Value = 120; $ui.CResto.Text = &quot;120 de 344, quedan ~0d 02:50h&quot;
+  $ui.SEstado.Text = &quot;Subiendo southpark/s04e04&quot;
+  Apuntar &quot;CLog&quot; &quot;Listo futurama/s03e17&quot; $false; Apuntar &quot;CLog&quot; &quot;ADVERTENCIA: FALLO al convertir: SouthPark - S04E03.avi&quot; $true
+  Apuntar &quot;SLog&quot; &quot;En la Pi: thesimpsons/s03e13&quot; $false
+  $win.Add_ContentRendered({
+    $c = $win.Content
+    $img = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$win.ActualWidth), ([int]$win.ActualHeight), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
+    $img.Render($win)
+    $png = New-Object Windows.Media.Imaging.PngBitmapEncoder
+    $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($img))
+    $f = [IO.File]::Create($Foto); $png.Save($f); $f.Close()
+    $win.Close()
+  })
+  $conv.P = $null
+} else { $reloj.Start(); $win.Add_ContentRendered({ [void](Limpio) }) }
+# un error no debe cerrar la ventana dejando la conversion sola
+$win.Dispatcher.Add_UnhandledException({
+  param($s, $e)
+  &quot;$(Get-Date) $($e.Exception)&quot; | Add-Content -LiteralPath $errores
+  Apuntar &quot;CLog&quot; &quot;Error: $($e.Exception.Message)&quot; $true
+  $e.Handled = $true
+})
+try { [void]$win.ShowDialog() } catch { &quot;$(Get-Date) $_&quot; | Add-Content -LiteralPath $errores; Parar; throw }
+</code></pre></details>
+<details><summary>scripts\formato.ps1</summary><pre><code># Revisar formato: ensena cada video 4:3 o 5:4 tal cual, en 4:3 y en 16:9, y apunta lo que decidas.
+# Solo ASCII (Windows PowerShell 5.1); los acentos van como &amp;#...; en el XAML.
+param([switch]$Test, [string]$Foto)  # -Foto: captura la primera pregunta y sale sin guardar nada
+$raiz = Split-Path $PSScriptRoot
+$exts = &quot;.mkv&quot;,&quot;.mp4&quot;,&quot;.avi&quot;,&quot;.m4v&quot;,&quot;.mov&quot;
+# Se reutilizan las funciones de tv.ps1 sin ejecutarlo
+$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot &quot;tv.ps1&quot;), [ref]$null, [ref]$null)
+$ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $false) |
+  Where-Object { &quot;Slug&quot;,&quot;EpId&quot;,&quot;PlanOrden&quot;,&quot;Lista&quot;,&quot;Ocupado&quot; -contains $_.Name } | ForEach-Object { Invoke-Expression $_.Extent.Text }
+
+# Proporcion con la que se ve ahora (ancho / alto)
+function Proporcion([int]$w, [int]$h, [string]$sar) {
+  $s = 1.0
+  if ($sar -match &#39;^(\d+):(\d+)$&#39; -and [double]$Matches[1] -gt 0 -and [double]$Matches[2] -gt 0) { $s = [double]$Matches[1] / [double]$Matches[2] }
+  if ($h -le 0) { return 0.0 }
+  return $w * $s / $h
+}
+function Sospechoso([int]$w, [int]$h, [string]$sar) { $p = Proporcion $w $h $sar; return ($p -gt 0 -and $p -lt 1.5) }
+
+# Una pregunta por serie, temporada y tamano. Primero los mas apretados (5:4), luego las series que mezclan formatos
+function Grupos($videos) {
+  $mezcla = @($videos | Where-Object { -not $_.Mal } | ForEach-Object { $_.Rel.Split(&#39;/&#39;)[0] } | Sort-Object -Unique)
+  $videos | Where-Object Mal | Group-Object { &quot;$($_.Rel.Substring(0, $_.Rel.LastIndexOf(&#39;e&#39;))) $($_.Tam)&quot; } |
+    Sort-Object @{e={ -not ($_.Group[0].Forma -gt 0 -and $_.Group[0].Forma -lt 1.3) }}, @{e={ $mezcla -notcontains $_.Group[0].Rel.Split(&#39;/&#39;)[0] }}, Name | ForEach-Object { ,@($_.Group | Sort-Object Rel) }
+}
+
+# Guarda la decision. $forma = &quot;16:9&quot;, &quot;4:3&quot; o &quot;&quot; (bien como esta); $carpeta = donde estan las listas
+function Decidir($grupo, [string]$forma, [string]$carpeta) {
+  $rels = @($grupo | ForEach-Object { $_.Rel })
+  $poner = @{ &quot;&quot; = @(&quot;formato-ok.txt&quot;); &quot;16:9&quot; = @(&quot;panoramicos.txt&quot;,&quot;rehacer.txt&quot;); &quot;4:3&quot; = @(&quot;cuatrotercios.txt&quot;,&quot;rehacer.txt&quot;) }[$forma]
+  foreach ($l in &quot;formato-ok.txt&quot;,&quot;panoramicos.txt&quot;,&quot;cuatrotercios.txt&quot;,&quot;rehacer.txt&quot;) {
+    $f = Join-Path $carpeta $l
+    if ($poner -contains $l) { Set-Content -LiteralPath $f -Value @(@(Lista $f) + $rels | Sort-Object -Unique) }
+    elseif ($forma -and $l -ne &quot;rehacer.txt&quot; -and (Test-Path -LiteralPath $f)) { Set-Content -LiteralPath $f -Value @(Lista $f | Where-Object { $rels -notcontains $_ }) }
+  }
+}
+
+if ($Test) {
+  if (-not (Sospechoso 960 720 &quot;1:1&quot;) -or -not (Sospechoso 720 576 &quot;N/A&quot;) -or (Sospechoso 640 480 &quot;33:25&quot;) -or (Sospechoso 1280 720 &quot;1:1&quot;)) { throw &quot;Sospechoso mal&quot; }
+  $v = @(&quot;a/s01e01 1&quot;,&quot;b/s01e01 1&quot;,&quot;b/s01e02 1&quot;,&quot;b/s02e01 0&quot;) | ForEach-Object { $p = $_.Split(&#39; &#39;); [pscustomobject]@{ Rel = $p[0]; Tam = &quot;x&quot;; Mal = $p[1] -eq &quot;1&quot; } }
+  $g = @(Grupos $v)
+  if ($g.Count -ne 2 -or $g[0].Count -ne 2 -or $g[0][0].Rel -ne &quot;b/s01e01&quot;) { throw &quot;Grupos mal&quot; }
+  $d = Join-Path $env:TEMP (&quot;tv-test-&quot; + [guid]::NewGuid()); New-Item -ItemType Directory $d | Out-Null
+  Decidir $g[0] &quot;4:3&quot; $d; Decidir $g[1] &quot;&quot; $d; Decidir $g[0] &quot;16:9&quot; $d
+  if (@(Lista &quot;$d\cuatrotercios.txt&quot;).Count) { throw &quot;Decidir no quita la forma anterior&quot; }
+  $ok = &quot;$(Lista &quot;$d\panoramicos.txt&quot;)&quot; -eq &quot;b/s01e01 b/s01e02&quot; -and &quot;$(Lista &quot;$d\rehacer.txt&quot;)&quot; -eq &quot;b/s01e01 b/s01e02&quot; -and &quot;$(Lista &quot;$d\formato-ok.txt&quot;)&quot; -eq &quot;a/s01e01&quot;
+  Remove-Item -LiteralPath $d -Recurse -Force
+  if (-not $ok) { throw &quot;Decidir mal&quot; }
+  Write-Host &quot;Test OK&quot;; exit 0
+}
+
+Add-Type -AssemblyName PresentationFramework
+[xml]$xaml = @&#39;
+&lt;Window xmlns=&quot;http://schemas.microsoft.com/winfx/2006/xaml/presentation&quot; xmlns:x=&quot;http://schemas.microsoft.com/winfx/2006/xaml&quot;
+  Title=&quot;Revisar formato - Argamasa TV&quot; Width=&quot;1280&quot; Height=&quot;560&quot; Background=&quot;#0E0F14&quot; FontFamily=&quot;Segoe UI&quot; WindowStartupLocation=&quot;CenterScreen&quot;&gt;
+  &lt;Window.Resources&gt;
+    &lt;Style TargetType=&quot;TextBlock&quot;&gt;&lt;Setter Property=&quot;Foreground&quot; Value=&quot;#F2F2F5&quot;/&gt;&lt;/Style&gt;
+    &lt;Style TargetType=&quot;Button&quot;&gt;&lt;Setter Property=&quot;Padding&quot; Value=&quot;22,10&quot;/&gt;&lt;Setter Property=&quot;Margin&quot; Value=&quot;0,0,12,0&quot;/&gt;&lt;Setter Property=&quot;FontSize&quot; Value=&quot;14&quot;/&gt;&lt;/Style&gt;
+  &lt;/Window.Resources&gt;
+  &lt;DockPanel Margin=&quot;20&quot;&gt;
+    &lt;StackPanel DockPanel.Dock=&quot;Top&quot; Margin=&quot;0,0,0,14&quot;&gt;
+      &lt;TextBlock x:Name=&quot;Titulo&quot; Text=&quot;Analizando videos...&quot; FontSize=&quot;22&quot; FontWeight=&quot;Bold&quot;/&gt;
+      &lt;TextBlock x:Name=&quot;Detalle&quot; Text=&quot; &quot; Foreground=&quot;#A9ADBD&quot; TextWrapping=&quot;Wrap&quot;/&gt;
+    &lt;/StackPanel&gt;
+    &lt;StackPanel DockPanel.Dock=&quot;Bottom&quot; Orientation=&quot;Horizontal&quot; Margin=&quot;0,16,0,0&quot;&gt;
+      &lt;Button x:Name=&quot;Bien&quot; Content=&quot;1 &amp;#183; Bien como est&amp;#225;&quot; IsEnabled=&quot;False&quot;/&gt;
+      &lt;Button x:Name=&quot;Cuatro&quot; Content=&quot;2 &amp;#183; Rehacer en 4:3&quot; IsEnabled=&quot;False&quot;/&gt;
+      &lt;Button x:Name=&quot;Ancho&quot; Content=&quot;3 &amp;#183; Rehacer en 16:9&quot; IsEnabled=&quot;False&quot; Background=&quot;#FFD23F&quot; FontWeight=&quot;Bold&quot;/&gt;
+      &lt;Button x:Name=&quot;Otra&quot; Content=&quot;Otro fotograma&quot; IsEnabled=&quot;False&quot;/&gt;
+      &lt;Button x:Name=&quot;Luego&quot; Content=&quot;Decidir luego&quot; IsEnabled=&quot;False&quot;/&gt;
+      &lt;CheckBox x:Name=&quot;Todos&quot; IsChecked=&quot;True&quot; VerticalAlignment=&quot;Center&quot; Foreground=&quot;#F2F2F5&quot;/&gt;
+    &lt;/StackPanel&gt;
+    &lt;Grid&gt;
+      &lt;Grid.ColumnDefinitions&gt;&lt;ColumnDefinition Width=&quot;3*&quot;/&gt;&lt;ColumnDefinition Width=&quot;12&quot;/&gt;&lt;ColumnDefinition Width=&quot;3*&quot;/&gt;&lt;ColumnDefinition Width=&quot;12&quot;/&gt;&lt;ColumnDefinition Width=&quot;4*&quot;/&gt;&lt;/Grid.ColumnDefinitions&gt;
+      &lt;DockPanel&gt;&lt;TextBlock DockPanel.Dock=&quot;Top&quot; Text=&quot;Como est&amp;#225;&quot; Margin=&quot;0,0,0,6&quot;/&gt;&lt;Image x:Name=&quot;Antes&quot;/&gt;&lt;/DockPanel&gt;
+      &lt;DockPanel Grid.Column=&quot;2&quot;&gt;&lt;TextBlock DockPanel.Dock=&quot;Top&quot; Text=&quot;En 4:3&quot; Margin=&quot;0,0,0,6&quot;/&gt;&lt;Image x:Name=&quot;Medio&quot;/&gt;&lt;/DockPanel&gt;
+      &lt;DockPanel Grid.Column=&quot;4&quot;&gt;&lt;TextBlock DockPanel.Dock=&quot;Top&quot; Text=&quot;En 16:9&quot; Margin=&quot;0,0,0,6&quot;/&gt;&lt;Image x:Name=&quot;Despues&quot;/&gt;&lt;/DockPanel&gt;
+    &lt;/Grid&gt;
+  &lt;/DockPanel&gt;
+&lt;/Window&gt;
+&#39;@
+$win = [Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $xaml))
+$ui = @{}
+&quot;Titulo&quot;,&quot;Detalle&quot;,&quot;Bien&quot;,&quot;Cuatro&quot;,&quot;Medio&quot;,&quot;Ancho&quot;,&quot;Otra&quot;,&quot;Luego&quot;,&quot;Todos&quot;,&quot;Antes&quot;,&quot;Despues&quot; | ForEach-Object { $ui[$_] = $win.FindName($_) }
+
+# Deja que la ventana se repinte mientras se analiza
+function Pintar { $win.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Background) }
+
+function Foto1([string]$file, [double]$seg, [string]$filtro) {
+  $png = Join-Path $env:TEMP &quot;formato-$PID.png&quot;
+  Remove-Item -LiteralPath $png -ErrorAction SilentlyContinue
+  &amp; ffmpeg -nostdin -loglevel quiet -y -ss ([int]$seg) -i $file -frames:v 1 -vf $filtro $png
+  if (-not (Test-Path -LiteralPath $png)) { return $null }
+  $b = New-Object Windows.Media.Imaging.BitmapImage
+  $b.BeginInit(); $b.CacheOption = &#39;OnLoad&#39;; $b.CreateOptions = &#39;IgnoreImageCache&#39;; $b.UriSource = [Uri]$png; $b.EndInit()
+  return $b
+}
+
+# Lo ya marcado no se vuelve a preguntar: se dice cuanto falta por rehacer
+function Pendientes {
+  $n = @(Lista (Join-Path $PSScriptRoot &quot;rehacer.txt&quot;)).Count
+  if ($n) { &quot;Ya marcados y sin rehacer: $n (pulsa Empezar en la aplicacion).&quot; }
+}
+
+function Mostrar {
+  if ($script:n -ge $script:grupos.Count) {
+    $ui.Titulo.Text = &quot;No queda nada por revisar&quot;
+    $ui.Detalle.Text = &quot;$(Pendientes)&quot;
+    &quot;Bien&quot;,&quot;Cuatro&quot;,&quot;Ancho&quot;,&quot;Otra&quot;,&quot;Luego&quot; | ForEach-Object { $ui[$_].IsEnabled = $false }
+    $ui.Todos.Visibility = &#39;Collapsed&#39;; $ui.Antes.Source = $null; $ui.Medio.Source = $null; $ui.Despues.Source = $null
+    return
+  }
+  $g = $script:grupos[$script:n]; $v = $g[0]
+  $ui.Titulo.Text = &quot;$($v.Serie) - temporada $([int]($v.Rel -replace &#39;.*/s(\d+)e.*&#39;,&#39;$1&#39;))&quot;
+  $ui.Detalle.Text = &quot;$($v.Rel.ToUpper())  ($($v.Tam))   -   pregunta $($script:n + 1) de $($script:grupos.Count)   $(Pendientes)&quot;
+  $ui.Todos.Content = &quot;Aplicar a los $($g.Count) cap$([char]0xED)tulos de la temporada con este tama$([char]0xF1)o&quot;
+  $ui.Todos.Visibility = if ($g.Count -gt 1) { &#39;Visible&#39; } else { &#39;Collapsed&#39; }
+  $seg = $v.Dur * $script:donde
+  $ui.Antes.Source = Foto1 $v.File $seg &quot;scale=&#39;trunc(iw*sar/2)*2&#39;:ih,setsar=1,scale=-2:360&quot;
+  # si ya es 4:3 no hay nada que cambiar con ese boton
+  $ui.Cuatro.IsEnabled = [Math]::Abs($v.Forma - 4/3) -gt 0.02
+  $ui.Medio.Source = Foto1 $v.File $seg &quot;scale=480:360,setsar=1&quot;
+  $ui.Despues.Source = Foto1 $v.File $seg &quot;scale=640:360,setsar=1&quot;
+}
+
+function Siguiente($forma) {
+  $g = $script:grupos[$script:n]
+  if ($ui.Todos.IsChecked) { $ahora = $g; $resto = @() } else { $ahora = @($g[0]); $resto = @($g | Select-Object -Skip 1) }
+  if ($null -ne $forma) {
+    if ($forma) {
+      if ((Ocupado &quot;canal-tv&quot;) -or (Ocupado &quot;canal-tv-subir&quot;)) {
+        [void][Windows.MessageBox]::Show(&quot;Para primero la conversion y la subida.&quot;, &quot;Argamasa TV&quot;); return
+      }
+      # una conversion vieja esperando a subirse se descarta para que se vuelva a hacer
+      foreach ($v in $ahora) {
+        $h = Join-Path $raiz (&quot;hls\&quot; + $v.Rel.Replace(&#39;/&#39;,&#39;\&#39;))
+        if (Test-Path -LiteralPath $h) { Remove-Item -LiteralPath $h -Recurse -Force }
+      }
+    }
+    Decidir $ahora $forma $PSScriptRoot
+  }
+  if ($resto.Count) { $script:grupos[$script:n] = $resto } else { $script:n++ }
+  $script:donde = 0.3
+  Mostrar
+}
+
+$ui.Bien.Add_Click({ Siguiente &quot;&quot; })
+$ui.Cuatro.Add_Click({ Siguiente &quot;4:3&quot; })
+$ui.Ancho.Add_Click({ Siguiente &quot;16:9&quot; })
+$ui.Luego.Add_Click({ Siguiente $null })
+$ui.Otra.Add_Click({ $script:donde = ($script:donde + 0.17) % 0.9; Mostrar })
+$win.Add_KeyDown({ param($s, $e)
+  if (-not $ui.Bien.IsEnabled) { return }
+  if ($e.Key -eq &#39;D1&#39; -or $e.Key -eq &#39;NumPad1&#39;) { Siguiente &quot;&quot; }
+  if (($e.Key -eq &#39;D2&#39; -or $e.Key -eq &#39;NumPad2&#39;) -and $ui.Cuatro.IsEnabled) { Siguiente &quot;4:3&quot; }
+  if ($e.Key -eq &#39;D3&#39; -or $e.Key -eq &#39;NumPad3&#39;) { Siguiente &quot;16:9&quot; }
+})
+
+$win.Add_ContentRendered({
+  $hechos = @(&quot;panoramicos.txt&quot;,&quot;cuatrotercios.txt&quot;,&quot;formato-ok.txt&quot; | ForEach-Object { Lista (Join-Path $PSScriptRoot $_) })
+  $plan = @(PlanOrden (Join-Path $raiz &quot;TV&quot;) | Where-Object A)
+  $i = 0
+  $videos = foreach ($p in $plan) {
+    if ($i++ % 20 -eq 0) { $ui.Detalle.Text = &quot;$i de $($plan.Count)&quot;; Pintar }
+    if (-not $win.IsVisible) { return }
+    $rel = &quot;$(Slug $p.Serie)/$($p.Id)&quot;
+    $j = (&amp; ffprobe -v error -select_streams v:0 -show_entries &quot;stream=width,height,sample_aspect_ratio:format=duration&quot; -of json $p.De) -join &quot;&quot; | ConvertFrom-Json
+    $st = @($j.streams)[0]
+    if (-not $st) { continue }   # ilegible
+    $mal = (Sospechoso $st.width $st.height $st.sample_aspect_ratio)
+    if ($mal -and $hechos -contains $rel) { continue }
+    [pscustomobject]@{ Rel = $rel; Serie = $p.Serie; File = $p.De; Tam = &quot;$($st.width)x$($st.height)&quot;; Forma = (Proporcion $st.width $st.height $st.sample_aspect_ratio); Dur = [double]$j.format.duration; Mal = $mal }
+  }
+  $script:grupos = @(Grupos $videos); $script:n = 0; $script:donde = 0.3
+  &quot;Bien&quot;,&quot;Ancho&quot;,&quot;Otra&quot;,&quot;Luego&quot; | ForEach-Object { $ui[$_].IsEnabled = $true }   # &quot;Cuatro&quot; lo activa Mostrar
+  Mostrar
+  if ($Foto) {
+    Pintar; Start-Sleep -Milliseconds 500; Pintar
+    $img = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$win.ActualWidth), ([int]$win.ActualHeight), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
+    $img.Render($win)
+    $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder
+    $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($img))
+    $f = [IO.File]::Create($Foto); $enc.Save($f); $f.Close()
+    $win.Close()
+  }
+})
+[void]$win.ShowDialog()
+</code></pre></details>
+<details><summary>pi\index.html</summary><pre><code>&lt;!doctype html&gt;
+&lt;html lang=&quot;es&quot;&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width,initial-scale=1&quot;&gt;
+&lt;title&gt;Argamasa TV&lt;/title&gt;
+&lt;style&gt;
+  :root { color-scheme: dark; --fondo: #0b0c11; --panel: #14151c; --alto: #20222d; --texto: #f4f4f7; --suave: #a9adbd; --amarillo: #ffd23f;
+          --ancho: 272px; --rail: 76px; --curva: cubic-bezier(.16, 1, .3, 1); }
+  * { box-sizing: border-box; }
+  body { margin: 0; display: flex; height: 100vh; height: 100dvh; overflow: hidden; background: var(--fondo); color: var(--texto); font-family: &quot;Segoe UI Variable Text&quot;, system-ui, sans-serif; }
+  ::selection { background: var(--amarillo); color: #111; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+  button:focus-visible { outline: 2px solid var(--amarillo); outline-offset: -2px; }
+
+  nav { flex: none; width: var(--ancho); height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); }
+  nav.plegado { width: var(--rail); }
+  .logo { flex: none; height: 84px; padding: 22px 0 0 18px; }
+  .logo svg { display: block; width: 165px; height: 40px; }
+  #canales { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 10px; scrollbar-width: thin; scrollbar-color: #3b3f55 transparent; }
+  #canales button, #menu { display: flex; align-items: center; gap: 14px; width: 100%; padding: 6px; border-radius: 14px; text-align: left; transition: background-color .2s; }
+  #canales button { margin-bottom: 4px; }
+  #canales button:hover, #menu:hover { background: var(--alto); }
+  #canales button:active, #menu:active { background: #2a2d3a; }
+  #canales button[aria-pressed=&quot;true&quot;] { background: #ffd23f24; }
+  .icono { flex: none; width: 44px; height: 44px; border-radius: 12px; overflow: hidden; background: #3b3f55; box-shadow: 0 0 0 2px transparent; }
+  [aria-pressed=&quot;true&quot;] .icono { box-shadow: 0 0 0 2px var(--amarillo); }
+  .icono img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .texto { flex: 1; min-width: 0; white-space: nowrap; }
+  .texto b, .texto small { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .texto b { font-weight: 600; }
+  [aria-pressed=&quot;true&quot;] b { color: var(--amarillo); }
+  .texto small { color: var(--suave); font-variant-numeric: tabular-nums; }
+  .plegado .texto { opacity: 0; transform: translateX(-10px); }
+  .plegado .logo svg { clip-path: inset(0 125px 0 0); }
+  .plegado .tabs, .plegado #series { display: none; }
+  nav.plegado #canales { display: block; }
+  #menu { flex: none; width: auto; margin: 8px 10px 12px; color: var(--suave); white-space: nowrap; }
+  #menu svg { flex: none; width: 44px; height: 32px; padding: 4px 10px; }
+  .plegado #menu svg { transform: scaleX(-1); }
+  .plegado #menu span { opacity: 0; }
+  .plegado #canales { scrollbar-width: none; }
+  #aviso { padding: 8px 6px; color: var(--suave); }
+
+  .tabs { flex: none; display: flex; gap: 6px; margin: 0 10px 6px; padding: 4px; border-radius: 999px; background: var(--fondo); }
+  .tabs button { flex: 1; min-height: 40px; border-radius: 999px; color: var(--suave); font-weight: 600; transition: background-color .2s, color .2s; }
+  .tabs button[aria-pressed=&quot;true&quot;] { background: var(--amarillo); color: #111; }
+  .tabs button:not([aria-pressed=&quot;true&quot;]):hover { background: var(--alto); color: var(--texto); }
+  #series { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 10px; scrollbar-width: thin; scrollbar-color: #3b3f55 transparent; }
+  nav:not(.vista-series) #series, nav.vista-series #canales { display: none; }
+  .serie { margin-bottom: 6px; border-radius: 14px; background: var(--fondo); }
+  .serie &gt; summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 40px 1fr 16px; gap: 2px 12px; align-items: center; padding: 8px; border-radius: 14px; min-height: 56px; }
+  .serie &gt; summary::-webkit-details-marker { display: none; }
+  .serie &gt; summary:hover { background: var(--alto); }
+  .serie &gt; summary:focus-visible { outline: 2px solid var(--amarillo); outline-offset: -2px; }
+  .serie &gt; summary::after, .temp &gt; summary::after { content: &quot;&quot;; grid-row: 1 / span 2; grid-column: 3; width: 8px; height: 8px; border-right: 2px solid var(--suave); border-bottom: 2px solid var(--suave); transform: rotate(45deg) translateY(-2px); transition: transform .3s var(--curva); }
+  details[open] &gt; summary::after { transform: rotate(225deg); }
+  .serie &gt; summary img { grid-row: 1 / span 3; width: 40px; height: 60px; border-radius: 8px; object-fit: cover; background: #3b3f55; }
+  .serie &gt; summary b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .serie &gt; summary small { color: var(--suave); font-variant-numeric: tabular-nums; }
+  .barra { height: 6px; border-radius: 999px; background: var(--alto); overflow: hidden; }
+  .barra i { display: block; height: 100%; border-radius: 999px; background: var(--amarillo); }
+  .temp { margin: 0 8px 6px; border-radius: 12px; background: var(--alto); }
+  .temp &gt; summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; min-height: 44px; border-radius: 12px; font-weight: 600; }
+  .temp &gt; summary::-webkit-details-marker { display: none; }
+  .temp &gt; summary small { margin-left: auto; color: var(--suave); font-weight: 400; }
+  .temp &gt; summary::after { grid-row: auto; grid-column: auto; }
+  .temp &gt; summary:focus-visible { outline: 2px solid var(--amarillo); outline-offset: -2px; }
+  .temp ul { margin: 0; padding: 0 12px 10px; list-style: none; color: var(--suave); }
+  .temp li { padding: 4px 0; display: flex; gap: 10px; }
+  .temp li code { flex: none; font: inherit; font-variant-numeric: tabular-nums; color: var(--rojo); }
+  .serie &gt; p { margin: 0; padding: 4px 12px 12px; color: var(--suave); }
+
+  .tele { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #000; }
+  .pantalla { position: relative; flex: 1; min-height: 0; }
+  video { display: block; width: 100%; height: 100%; }
+  .marca { position: absolute; right: 24px; bottom: 72px; width: clamp(90px, 14%, 230px); opacity: .45; pointer-events: none; }
+  .marca svg { display: block; width: 100%; aspect-ratio: 33 / 8; }
+  #sonido { position: absolute; top: 16px; left: 16px; padding: 10px 18px; border-radius: 999px; background: var(--amarillo); color: #111; font-weight: 700; }
+  #luego { position: absolute; top: 16px; right: 16px; max-width: min(320px, calc(100% - 32px)); display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; border-radius: 14px; background: #0b0c11e6; box-shadow: 0 6px 20px #0008; pointer-events: none;
+           opacity: 0; transform: translateY(-8px); transition: opacity .4s, transform .5s var(--curva); }
+  #luego.ver { opacity: 1; transform: none; }
+  #luego img { width: 36px; height: 54px; border-radius: 6px; object-fit: cover; background: #3b3f55; }
+  #luego small { display: block; color: var(--amarillo); font-weight: 600; }
+  #luego b, #luego span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #luego span { color: var(--suave); }
+
+  #ahora { flex: none; display: flex; gap: 14px; padding: 12px 16px 14px; background: var(--panel); min-height: 96px; }
+  #ahora img { flex: none; width: 56px; height: 84px; border-radius: 10px; object-fit: cover; background: #3b3f55; }
+  #ahora .datos { min-width: 0; flex: 1; }
+  #ahora h2 { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
+  #ahora h2 span { margin-left: 8px; color: var(--amarillo); font-variant-numeric: tabular-nums; font-size: .9rem; }
+  #ahora .tit { margin: 2px 0 0; font-weight: 600; text-wrap: balance; }
+  #ahora .sin { margin: 4px 0 0; color: var(--suave); max-width: 70ch; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #ahora .sig { margin: 8px 0 0; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .3s; }
+  #ahora .sig.pronto { color: var(--amarillo); }
+  #ahora [hidden] { display: none; }
+
+  /* sin animacion al cargar: se activa con la clase &quot;listo&quot; */
+  .listo nav { transition: width .45s var(--curva); }
+  .listo .logo svg { transition: clip-path .45s var(--curva); }
+  .listo .texto, .listo #menu span { transition: opacity .25s, transform .45s var(--curva); transition-delay: calc(var(--i, 0) * 35ms); }
+  .listo .plegado .texto, .listo .plegado #menu span { transition-delay: 0s; }
+  .listo #menu svg { transition: transform .45s var(--curva); }
+
+  /* movil en vertical: video arriba, canales debajo */
+  @media (max-width: 700px) and (orientation: portrait) {
+    body { flex-direction: column; }
+    .tele { order: -1; flex: none; width: 100%; }
+    .pantalla { flex: none; aspect-ratio: 16 / 9; }
+    #ahora { padding: 10px 12px 12px; min-height: 0; }
+    #ahora img { width: 44px; height: 66px; }
+    nav, nav.plegado { flex: 1; min-height: 0; width: 100%; height: auto; }
+    .logo { height: 64px; padding: 14px 0 0 16px; }
+    .logo svg, .plegado .logo svg { clip-path: none; }
+    #canales button { padding: 10px 8px; }
+    .plegado .texto { opacity: 1; transform: none; }
+    #menu, .marca { display: none; }
+    #sonido { top: 8px; left: 8px; padding: 8px 14px; }
+    #luego { top: 8px; right: 8px; }
+  }
+  /* movil tumbado: solo iconos para dejar sitio al video */
+  @media (max-height: 500px) and (orientation: landscape) {
+    nav { width: var(--rail); }
+    nav .texto, #menu, .tabs, #series { display: none; }
+    nav #canales { display: block; }
+    #ahora { padding: 6px 12px; min-height: 0; }
+    #ahora img, #ahora .sin { display: none; }
+    #canales { scrollbar-width: none; }
+    nav .logo svg { clip-path: inset(0 125px 0 0); }
+    .logo { height: 56px; padding-top: 10px; }
+    .marca { width: 100px; right: 10px; bottom: 56px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+&lt;/style&gt;
+&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; width=&quot;0&quot; height=&quot;0&quot; style=&quot;position:absolute&quot; aria-hidden=&quot;true&quot;&gt;
+  &lt;symbol id=&quot;logo&quot; viewBox=&quot;0 0 330 80&quot;&gt;
+  &lt;path d=&quot;M22 6 40 22 60 4&quot; fill=&quot;none&quot; stroke=&quot;#ffd23f&quot; stroke-width=&quot;5&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;/&gt;
+  &lt;rect x=&quot;4&quot; y=&quot;20&quot; width=&quot;72&quot; height=&quot;54&quot; rx=&quot;14&quot; fill=&quot;#ffd23f&quot;/&gt;
+  &lt;rect x=&quot;12&quot; y=&quot;28&quot; width=&quot;46&quot; height=&quot;38&quot; rx=&quot;9&quot; fill=&quot;#14151c&quot;/&gt;
+  &lt;path d=&quot;M28 37v20l18-10z&quot; fill=&quot;#ff5d73&quot;/&gt;
+  &lt;circle cx=&quot;67&quot; cy=&quot;37&quot; r=&quot;4&quot; fill=&quot;#14151c&quot;/&gt;&lt;circle cx=&quot;67&quot; cy=&quot;52&quot; r=&quot;4&quot; fill=&quot;#14151c&quot;/&gt;
+  &lt;text x=&quot;88&quot; y=&quot;60&quot; font-family=&quot;&#39;Arial Black&#39;, system-ui, sans-serif&quot; font-weight=&quot;900&quot; font-size=&quot;33&quot; textLength=&quot;236&quot; lengthAdjust=&quot;spacingAndGlyphs&quot; fill=&quot;#fff&quot; stroke=&quot;#14151c&quot; stroke-width=&quot;4&quot; paint-order=&quot;stroke&quot;&gt;Argamasa &lt;tspan fill=&quot;#ffd23f&quot;&gt;TV&lt;/tspan&gt;&lt;/text&gt;
+  &lt;/symbol&gt;
+&lt;/svg&gt;
+&lt;nav aria-label=&quot;Canales&quot;&gt;
+  &lt;h1 class=&quot;logo&quot; style=&quot;margin:0&quot;&gt;&lt;svg viewBox=&quot;0 0 330 80&quot; role=&quot;img&quot; aria-label=&quot;Argamasa TV&quot;&gt;&lt;use href=&quot;#logo&quot;/&gt;&lt;/svg&gt;&lt;/h1&gt;
+  &lt;div class=&quot;tabs&quot; role=&quot;group&quot; aria-label=&quot;Vista&quot;&gt;
+    &lt;button id=&quot;t-canales&quot; aria-pressed=&quot;true&quot;&gt;Canales&lt;/button&gt;
+    &lt;button id=&quot;t-series&quot; aria-pressed=&quot;false&quot;&gt;Series&lt;/button&gt;
+  &lt;/div&gt;
+  &lt;div id=&quot;canales&quot;&gt;&lt;/div&gt;
+  &lt;div id=&quot;series&quot;&gt;&lt;/div&gt;
+  &lt;button id=&quot;menu&quot; aria-expanded=&quot;true&quot; aria-label=&quot;Plegar o desplegar la lista&quot;&gt;
+    &lt;svg viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M13 6l-6 6 6 6M19 6l-6 6 6 6&quot;/&gt;&lt;/svg&gt;
+    &lt;span&gt;Plegar lista&lt;/span&gt;
+  &lt;/button&gt;
+&lt;/nav&gt;
+&lt;main class=&quot;tele&quot;&gt;
+  &lt;div class=&quot;pantalla&quot;&gt;
+    &lt;video id=&quot;v&quot; autoplay controls controlslist=&quot;nofullscreen&quot; playsinline&gt;&lt;/video&gt;
+    &lt;div class=&quot;marca&quot; aria-hidden=&quot;true&quot;&gt;&lt;svg viewBox=&quot;0 0 330 80&quot;&gt;&lt;use href=&quot;#logo&quot;/&gt;&lt;/svg&gt;&lt;/div&gt;
+    &lt;button id=&quot;sonido&quot; hidden&gt;Activar sonido&lt;/button&gt;
+    &lt;div id=&quot;luego&quot; aria-hidden=&quot;true&quot;&gt;&lt;img alt=&quot;&quot;&gt;&lt;div&gt;&lt;small&gt;A continuaci&#243;n&lt;/small&gt;&lt;b&gt;&lt;/b&gt;&lt;span&gt;&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;section id=&quot;ahora&quot; aria-live=&quot;polite&quot; hidden&gt;
+    &lt;img alt=&quot;&quot;&gt;
+    &lt;div class=&quot;datos&quot;&gt;
+      &lt;h2&gt;&lt;span class=&quot;num&quot;&gt;&lt;/span&gt;&lt;/h2&gt;
+      &lt;p class=&quot;tit&quot;&gt;&lt;/p&gt;
+      &lt;p class=&quot;sin&quot;&gt;&lt;/p&gt;
+      &lt;p class=&quot;sig&quot;&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/section&gt;
+&lt;/main&gt;
+&lt;script src=&quot;https://cdn.jsdelivr.net/npm/hls.js@1&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+const v = document.getElementById(&quot;v&quot;), sonido = document.getElementById(&quot;sonido&quot;), lista = document.getElementById(&quot;canales&quot;);
+let hls, canales = [], actual = &quot;&quot;, info = { series: {}, eps: {} }, guia = {};
+v.volume = 0.5;
+
+// La lista plegada deja solo los iconos, y se recuerda
+const menu = document.getElementById(&quot;menu&quot;), nav = document.querySelector(&quot;nav&quot;);
+function plegar(si) { nav.classList.toggle(&quot;plegado&quot;, si); menu.setAttribute(&quot;aria-expanded&quot;, !si); menu.title = si ? &quot;Desplegar lista&quot; : &quot;Plegar lista&quot;; }
+plegar(localStorage.getItem(&quot;plegado&quot;) === &quot;1&quot;);
+requestAnimationFrame(() =&gt; requestAnimationFrame(() =&gt; document.body.classList.add(&quot;listo&quot;)));
+menu.onclick = () =&gt; { const si = !nav.classList.contains(&quot;plegado&quot;); plegar(si); localStorage.setItem(&quot;plegado&quot;, si ? &quot;1&quot; : &quot;0&quot;); };
+
+// Canales / Series (lo que tienes y lo que falta)
+const tabs = { canales: document.getElementById(&quot;t-canales&quot;), series: document.getElementById(&quot;t-series&quot;) };
+for (const k in tabs) tabs[k].onclick = () =&gt; {
+  nav.classList.toggle(&quot;vista-series&quot;, k === &quot;series&quot;);
+  for (const o in tabs) tabs[o].setAttribute(&quot;aria-pressed&quot;, o === k);
+};
+
+// Doble clic: pantalla completa del recuadro entero, para que el logo siga visible
+function completa(e) {
+  e.preventDefault();
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (v.parentElement.requestFullscreen) v.parentElement.requestFullscreen();
+}
+v.addEventListener(&quot;dblclick&quot;, completa);
+
+// Si el navegador no deja arrancar con sonido, arranca mudo y lo activa el primer clic o tecla
+function arrancar() {
+  v.play().catch(function (e) {
+    if (e.name !== &quot;NotAllowedError&quot;) return;
+    v.muted = true; sonido.hidden = false; v.play().catch(function () {});
+  });
+}
+function activar() {
+  if (sonido.hidden) return;
+  v.muted = false; sonido.hidden = true; v.play().catch(function () {});
+}
+document.addEventListener(&quot;click&quot;, activar);
+document.addEventListener(&quot;keydown&quot;, activar);
+
+function play(id) {
+  const src = &quot;/canal/&quot; + id + &quot;.m3u8&quot;;
+  if (window.Hls &amp;&amp; Hls.isSupported()) {
+    if (hls) hls.destroy();
+    hls = new Hls({ liveSyncDurationCount: 3 }); hls.loadSource(src); hls.attachMedia(v);
+  } else v.src = src;
+  actual = id;
+  for (const b of lista.children) b.setAttribute(&quot;aria-pressed&quot;, b.dataset.id === id);
+  arrancar(); pintar(true);
+}
+
+// ---- Que suena ahora y que viene despues (guia.xml + info.json) ----
+const hora = s =&gt; Date.parse(s.replace(/(....)(..)(..)(..)(..)(..).*/, &quot;$1-$2-$3T$4:$5:$6Z&quot;));
+// shortcut: el reproductor va ~15 s por detras del servidor, fijo; afinar si el cambio de capitulo se ve desfasado
+const RETRASO = 15000, AVISO = 25;
+const nombreSerie = k =&gt; (info.series[k] &amp;&amp; info.series[k].nombre) || (canales.find(c =&gt; c.id === k) || {}).nombre || k;
+
+function cargarGuia() {
+  return fetch(&quot;/guia.xml&quot;).then(r =&gt; r.text()).then(t =&gt; {
+    const g = {};
+    for (const p of new DOMParser().parseFromString(t, &quot;text/xml&quot;).querySelectorAll(&quot;programme&quot;)) {
+      const num = p.querySelector(&#39;episode-num[system=&quot;canal-tv&quot;]&#39;);
+      const key = num ? num.textContent : p.querySelector(&quot;title&quot;).textContent.trim().toLowerCase().replace(&quot; &quot;, &quot;/&quot;);
+      (g[p.getAttribute(&quot;channel&quot;)] = g[p.getAttribute(&quot;channel&quot;)] || []).push({ ini: hora(p.getAttribute(&quot;start&quot;)), fin: hora(p.getAttribute(&quot;stop&quot;)), key });
+    }
+    guia = g;
+  }).catch(() =&gt; {});
+}
+function cargarInfo() {
+  return fetch(&quot;/info.json&quot;).then(r =&gt; r.json()).then(i =&gt; { info = { series: i.series || {}, eps: i.eps || {} }; }).catch(() =&gt; {});
+}
+
+// Capitulo en emision en un canal y el siguiente
+function cuando(id, t) {
+  const l = guia[id] || [];
+  const i = l.findIndex(p =&gt; t &gt;= p.ini &amp;&amp; t &lt; p.fin);
+  return i &lt; 0 ? {} : { ahora: l[i], sig: l[i + 1] };
+}
+function datos(key) {
+  const [serie, ep] = key.split(&quot;/&quot;), e = info.eps[key] || {}, s = info.series[serie] || {};
+  return { serie: nombreSerie(serie), num: ep.toUpperCase(), titulo: e.t || &quot;&quot;, sinopsis: e.s || &quot;&quot;, poster: s.poster || &quot;&quot; };
+}
+function poner(img, src) { img.hidden = !src; if (src) img.src = src; }
+const set = (el, txt) =&gt; { if (el.textContent !== txt) el.textContent = txt; };
+const hhmm = t =&gt; new Date(t).toLocaleTimeString([], { hour: &quot;2-digit&quot;, minute: &quot;2-digit&quot; });
+
+const ahoraEl = document.getElementById(&quot;ahora&quot;), luego = document.getElementById(&quot;luego&quot;);
+let marca = &quot;&quot;;
+function pintar(forzar) {
+  const t = Date.now() - RETRASO;
+  // texto pequeno de cada canal
+  for (const b of lista.children) {
+    const c = cuando(b.dataset.id, t).ahora;
+    if (!c) continue;
+    const d = datos(c.key);
+    set(b.querySelector(&quot;small&quot;), (b.dataset.id === c.key.split(&quot;/&quot;)[0] ? &quot;&quot; : d.serie + &quot; &#183; &quot;) + (d.titulo || d.num));
+  }
+  const w = cuando(actual, t);
+  if (!w.ahora) { ahoraEl.hidden = true; return; }
+  const d = datos(w.ahora.key), clave = actual + w.ahora.key;
+  if (clave !== marca || forzar) {
+    marca = clave; ahoraEl.hidden = false;
+    const h2 = ahoraEl.querySelector(&quot;h2&quot;); h2.textContent = d.serie; const n = document.createElement(&quot;span&quot;); n.textContent = d.num; h2.append(n);
+    set(ahoraEl.querySelector(&quot;.tit&quot;), d.titulo); ahoraEl.querySelector(&quot;.tit&quot;).hidden = !d.titulo;
+    set(ahoraEl.querySelector(&quot;.sin&quot;), d.sinopsis); ahoraEl.querySelector(&quot;.sin&quot;).hidden = !d.sinopsis;
+    poner(ahoraEl.querySelector(&quot;img&quot;), d.poster);
+  }
+  const sig = ahoraEl.querySelector(&quot;.sig&quot;), resta = (w.ahora.fin - t) / 1000;
+  if (w.sig) {
+    const n = datos(w.sig.key);
+    set(sig, &quot;Despu&#233;s (&quot; + hhmm(w.sig.ini + RETRASO) + &quot;) &#183; &quot; + n.serie + (n.titulo ? &quot; &#183; &quot; + n.titulo : &quot; &quot; + n.num));
+    sig.classList.toggle(&quot;pronto&quot;, resta &lt;= AVISO);
+    const ver = resta &lt;= AVISO &amp;&amp; resta &gt; 0;
+    if (ver) { const b = luego.querySelector(&quot;b&quot;), sp = luego.querySelector(&quot;span&quot;); set(b, n.serie); set(sp, n.titulo || n.num); poner(luego.querySelector(&quot;img&quot;), n.poster); }
+    luego.classList.toggle(&quot;ver&quot;, ver);
+  } else { sig.textContent = &quot;&quot;; luego.classList.remove(&quot;ver&quot;); }
+}
+
+// ---- Series: lo que tienes y lo que falta ----
+function pintarSeries() {
+  const cont = document.getElementById(&quot;series&quot;);
+  cont.textContent = &quot;&quot;;
+  const claves = Object.keys(info.series);
+  if (!claves.length) { const p = document.createElement(&quot;p&quot;); p.id = &quot;aviso&quot;; p.textContent = &quot;Sin datos de series todav&#237;a.&quot;; cont.append(p); return; }
+  for (const k of claves) {
+    const s = info.series[k], d = document.createElement(&quot;details&quot;), r = document.createElement(&quot;summary&quot;), img = new Image(), b = document.createElement(&quot;b&quot;), sm = document.createElement(&quot;small&quot;), bar = document.createElement(&quot;div&quot;), fill = document.createElement(&quot;i&quot;);
+    d.className = &quot;serie&quot;; img.alt = &quot;&quot;; img.loading = &quot;lazy&quot;; img.onerror = () =&gt; img.remove(); if (s.poster) img.src = s.poster;
+    b.textContent = s.nombre;
+    const falta = (s.faltan || []).length;
+    sm.textContent = s.tengo + &quot; de &quot; + s.total + &quot; &#183; &quot; + (falta ? &quot;faltan &quot; + falta : &quot;completa&quot;);
+    bar.className = &quot;barra&quot;; fill.style.width = (s.total ? Math.floor(100 * s.tengo / s.total) : 0) + &quot;%&quot;; bar.append(fill);
+    r.append(img, b, sm, bar); d.append(r);
+    const por = {};
+    for (const e of s.faltan || []) (por[+e.id.slice(1, 3)] = por[+e.id.slice(1, 3)] || []).push(e);
+    for (const n of Object.keys(por)) {
+      const t = document.createElement(&quot;details&quot;), rt = document.createElement(&quot;summary&quot;), ul = document.createElement(&quot;ul&quot;), nm = document.createElement(&quot;span&quot;), c = document.createElement(&quot;small&quot;);
+      t.className = &quot;temp&quot;; nm.textContent = &quot;Temporada &quot; + n; c.textContent = &quot;faltan &quot; + por[n].length; rt.append(nm, c);
+      for (const e of por[n]) { const li = document.createElement(&quot;li&quot;), cd = document.createElement(&quot;code&quot;), tt = document.createElement(&quot;span&quot;); cd.textContent = e.id.toUpperCase(); tt.textContent = e.t; li.append(cd, tt); ul.append(li); }
+      t.append(rt, ul); d.append(t);
+    }
+    if (!falta) { const p = document.createElement(&quot;p&quot;); p.textContent = &quot;Tienes todos los cap&#237;tulos emitidos.&quot;; d.append(p); }
+    cont.append(d);
+  }
+}
+
+Promise.all([fetch(&quot;/canales.json&quot;).then(r =&gt; r.json()), cargarInfo()]).then(([l]) =&gt; {
+  canales = l;
+  for (const c of l) {
+    const b = document.createElement(&quot;button&quot;), icono = document.createElement(&quot;span&quot;), texto = document.createElement(&quot;span&quot;), img = new Image();
+    b.dataset.id = c.id; b.title = c.nombre; icono.className = &quot;icono&quot;; texto.className = &quot;texto&quot;;
+    img.alt = &quot;&quot;; img.onerror = () =&gt; img.remove(); img.src = &quot;/media/_img/icono/&quot; + c.id + &quot;.png&quot;;
+    icono.append(img);
+    texto.append(document.createElement(&quot;b&quot;), document.createElement(&quot;small&quot;));
+    texto.firstChild.textContent = c.nombre;
+    b.append(icono, texto);
+    b.onclick = () =&gt; play(c.id);
+    b.style.setProperty(&quot;--i&quot;, lista.children.length);
+    lista.append(b);
+  }
+  pintarSeries();
+  cargarGuia().then(() =&gt; { if (l.length) play(l[0].id); pintar(true); });
+  setInterval(pintar, 1000);
+  setInterval(() =&gt; cargarGuia(), 600000);
+  setInterval(() =&gt; cargarInfo().then(pintarSeries), 600000);
+}).catch(() =&gt; { lista.innerHTML = &#39;&lt;p id=&quot;aviso&quot;&gt;Sin conexi&#243;n con la Pi. Recarga la p&#225;gina.&lt;/p&gt;&#39;; });
+&lt;/script&gt;
+&lt;/html&gt;
+</code></pre></details>
+<details><summary>pi\canales.json</summary><pre><code>{
+  &quot;anchor&quot;: &quot;2026-01-01T00:00:00Z&quot;,
+  &quot;canales&quot;: [
+    {
+      &quot;id&quot;: &quot;canal1&quot;,
+      &quot;nombre&quot;: &quot;Mortero en Proceso&quot;,
+      &quot;bloques&quot;: [
+        {
+          &quot;serie&quot;: &quot;futurama&quot;,
+          &quot;episodios&quot;: 1
+        },
+        {
+          &quot;serie&quot;: &quot;padredefamilia&quot;,
+          &quot;episodios&quot;: 1
+        },
+        {
+          &quot;serie&quot;: &quot;southpark&quot;,
+          &quot;episodios&quot;: 1
+        },
+        {
+          &quot;serie&quot;: &quot;thesimpsons&quot;,
+          &quot;episodios&quot;: 1
+        },
+        {
+          &quot;serie&quot;: &quot;padremadeinusa&quot;,
+          &quot;episodios&quot;: 1
+        },
+        {
+          &quot;serie&quot;: &quot;rickandmorty&quot;,
+          &quot;episodios&quot;: 1
+        }
+      ]
+    },
+    {
+      &quot;id&quot;: &quot;futurama&quot;,
+      &quot;nombre&quot;: &quot;Futurama&quot;,
+      &quot;orden&quot;: true,
+      &quot;bloques&quot;: [
+        {
+          &quot;serie&quot;: &quot;futurama&quot;,
+          &quot;episodios&quot;: 1
+        }
+      ]
+    },
+    {
+      &quot;id&quot;: &quot;padredefamilia&quot;,
+      &quot;nombre&quot;: &quot;Padre de Familia&quot;,
+      &quot;orden&quot;: true,
+      &quot;bloques&quot;: [
+        {
+          &quot;serie&quot;: &quot;padredefamilia&quot;,
+          &quot;episodios&quot;: 1
+        }
+      ]
+    },
+    {
+      &quot;id&quot;: &quot;southpark&quot;,
+      &quot;nombre&quot;: &quot;South Park&quot;,
+      &quot;orden&quot;: true,
+      &quot;bloques&quot;: [
+        {
+          &quot;serie&quot;: &quot;southpark&quot;,
+          &quot;episodios&quot;: 1
+        }
+      ]
+    },
+    {
+      &quot;id&quot;: &quot;thesimpsons&quot;,
+      &quot;nombre&quot;: &quot;The Simpsons&quot;,
+      &quot;orden&quot;: true,
+      &quot;bloques&quot;: [
+        {
+          &quot;serie&quot;: &quot;thesimpsons&quot;,
+          &quot;episodios&quot;: 1
+        }
+      ]
+    },
+    {
+      &quot;id&quot;: &quot;padremadeinusa&quot;,
+      &quot;nombre&quot;: &quot;Padre Made in USA&quot;,
+      &quot;orden&quot;: true,
+      &quot;bloques&quot;: [
+        {
+          &quot;serie&quot;: &quot;padremadeinusa&quot;,
+          &quot;episodios&quot;: 1
+        }
+      ]
+    },
+    {
+      &quot;id&quot;: &quot;rickandmorty&quot;,
+      &quot;nombre&quot;: &quot;Rick and Morty&quot;,
+      &quot;orden&quot;: true,
+      &quot;bloques&quot;: [
+        {
+          &quot;serie&quot;: &quot;rickandmorty&quot;,
+          &quot;episodios&quot;: 1
+        }
+      ]
+    }
+  ]
+}
+</code></pre></details>
+<details><summary>pi\nginx-tv.conf</summary><pre><code>server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+
+    location /media/ {
+        alias /srv/tv/media/;
+        add_header Access-Control-Allow-Origin *;
+        add_header Cache-Control &quot;public, max-age=86400&quot;;
+        access_log off;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        access_log off;
+    }
+}
+</code></pre></details>
+<details><summary>pi\canal-tv.service</summary><pre><code>[Unit]
+Description=Canal TV
+After=network.target
+
+[Service]
+User=TU_USUARIO
+ExecStart=/usr/bin/node /srv/tv/app/server.js
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+</code></pre></details>
+</body>
+</html>

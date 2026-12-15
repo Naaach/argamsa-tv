@@ -1,0 +1,11 @@
+[Unit]
+Description=Canal TV
+After=network.target
+
+[Service]
+User=TU_USUARIO
+ExecStart=/usr/bin/node /srv/tv/app/server.js
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

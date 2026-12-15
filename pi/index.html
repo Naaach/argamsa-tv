@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Argamasa TV</title>
+<style>
+  :root { color-scheme: dark; --fondo: #0b0c11; --panel: #14151c; --alto: #20222d; --texto: #f4f4f7; --suave: #a9adbd; --amarillo: #ffd23f;
+          --ancho: 272px; --rail: 76px; --curva: cubic-bezier(.16, 1, .3, 1); }
+  * { box-sizing: border-box; }
+  body { margin: 0; display: flex; height: 100vh; height: 100dvh; overflow: hidden; background: var(--fondo); color: var(--texto); font-family: "Segoe UI Variable Text", system-ui, sans-serif; }
+  ::selection { background: var(--amarillo); color: #111; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+  button:focus-visible { outline: 2px solid var(--amarillo); outline-offset: -2px; }
+
+  nav { flex: none; width: var(--ancho); height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); }
+  nav.plegado { width: var(--rail); }
+  .logo { flex: none; height: 84px; padding: 22px 0 0 18px; }
+  .logo svg { display: block; width: 165px; height: 40px; }
+  #canales { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 10px; scrollbar-width: thin; scrollbar-color: #3b3f55 transparent; }
+  #canales button, #menu { display: flex; align-items: center; gap: 14px; width: 100%; padding: 6px; border-radius: 14px; text-align: left; transition: background-color .2s; }
+  #canales button { margin-bottom: 4px; }
+  #canales button:hover, #menu:hover { background: var(--alto); }
+  #canales button:active, #menu:active { background: #2a2d3a; }
+  #canales button[aria-pressed="true"] { background: #ffd23f24; }
+  .icono { flex: none; width: 44px; height: 44px; border-radius: 12px; overflow: hidden; background: #3b3f55; box-shadow: 0 0 0 2px transparent; }
+  [aria-pressed="true"] .icono { box-shadow: 0 0 0 2px var(--amarillo); }
+  .icono img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .texto { flex: 1; min-width: 0; white-space: nowrap; }
+  .texto b, .texto small { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .texto b { font-weight: 600; }
+  [aria-pressed="true"] b { color: var(--amarillo); }
+  .texto small { color: var(--suave); font-variant-numeric: tabular-nums; }
+  .plegado .texto { opacity: 0; transform: translateX(-10px); }
+  .plegado .logo svg { clip-path: inset(0 125px 0 0); }
+  .plegado .tabs, .plegado #series { display: none; }
+  nav.plegado #canales { display: block; }
+  #menu { flex: none; width: auto; margin: 8px 10px 12px; color: var(--suave); white-space: nowrap; }
+  #menu svg { flex: none; width: 44px; height: 32px; padding: 4px 10px; }
+  .plegado #menu svg { transform: scaleX(-1); }
+  .plegado #menu span { opacity: 0; }
+  .plegado #canales { scrollbar-width: none; }
+  #aviso { padding: 8px 6px; color: var(--suave); }
+
+  .tabs { flex: none; display: flex; gap: 6px; margin: 0 10px 6px; padding: 4px; border-radius: 999px; background: var(--fondo); }
+  .tabs button { flex: 1; min-height: 40px; border-radius: 999px; color: var(--suave); font-weight: 600; transition: background-color .2s, color .2s; }
+  .tabs button[aria-pressed="true"] { background: var(--amarillo); color: #111; }
+  .tabs button:not([aria-pressed="true"]):hover { background: var(--alto); color: var(--texto); }
+  #series { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 10px; scrollbar-width: thin; scrollbar-color: #3b3f55 transparent; }
+  nav:not(.vista-series) #series, nav.vista-series #canales { display: none; }
+  .serie { margin-bottom: 6px; border-radius: 14px; background: var(--fondo); }
+  .serie > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 40px 1fr 16px; gap: 2px 12px; align-items: center; padding: 8px; border-radius: 14px; min-height: 56px; }
+  .serie > summary::-webkit-details-marker { display: none; }
+  .serie > summary:hover { background: var(--alto); }
+  .serie > summary:focus-visible { outline: 2px solid var(--amarillo); outline-offset: -2px; }
+  .serie > summary::after, .temp > summary::after { content: ""; grid-row: 1 / span 2; grid-column: 3; width: 8px; height: 8px; border-right: 2px solid var(--suave); border-bottom: 2px solid var(--suave); transform: rotate(45deg) translateY(-2px); transition: transform .3s var(--curva); }
+  details[open] > summary::after { transform: rotate(225deg); }
+  .serie > summary img { grid-row: 1 / span 3; width: 40px; height: 60px; border-radius: 8px; object-fit: cover; background: #3b3f55; }
+  .serie > summary b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .serie > summary small { color: var(--suave); font-variant-numeric: tabular-nums; }
+  .barra { height: 6px; border-radius: 999px; background: var(--alto); overflow: hidden; }
+  .barra i { display: block; height: 100%; border-radius: 999px; background: var(--amarillo); }
+  .temp { margin: 0 8px 6px; border-radius: 12px; background: var(--alto); }
+  .temp > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; min-height: 44px; border-radius: 12px; font-weight: 600; }
+  .temp > summary::-webkit-details-marker { display: none; }
+  .temp > summary small { margin-left: auto; color: var(--suave); font-weight: 400; }
+  .temp > summary::after { grid-row: auto; grid-column: auto; }
+  .temp > summary:focus-visible { outline: 2px solid var(--amarillo); outline-offset: -2px; }
+  .temp ul { margin: 0; padding: 0 12px 10px; list-style: none; color: var(--suave); }
+  .temp li { padding: 4px 0; display: flex; gap: 10px; }
+  .temp li code { flex: none; font: inherit; font-variant-numeric: tabular-nums; color: var(--rojo); }
+  .serie > p { margin: 0; padding: 4px 12px 12px; color: var(--suave); }
+
+  .tele { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #000; }
+  .pantalla { position: relative; flex: 1; min-height: 0; }
+  video { display: block; width: 100%; height: 100%; }
+  .marca { position: absolute; right: 24px; bottom: 72px; width: clamp(90px, 14%, 230px); opacity: .45; pointer-events: none; }
+  .marca svg { display: block; width: 100%; aspect-ratio: 33 / 8; }
+  #sonido { position: absolute; top: 16px; left: 16px; padding: 10px 18px; border-radius: 999px; background: var(--amarillo); color: #111; font-weight: 700; }
+  #luego { position: absolute; top: 16px; right: 16px; max-width: min(320px, calc(100% - 32px)); display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; border-radius: 14px; background: #0b0c11e6; box-shadow: 0 6px 20px #0008; pointer-events: none;
+           opacity: 0; transform: translateY(-8px); transition: opacity .4s, transform .5s var(--curva); }
+  #luego.ver { opacity: 1; transform: none; }
+  #luego img { width: 36px; height: 54px; border-radius: 6px; object-fit: cover; background: #3b3f55; }
+  #luego small { display: block; color: var(--amarillo); font-weight: 600; }
+  #luego b, #luego span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #luego span { color: var(--suave); }
+
+  #ahora { flex: none; display: flex; gap: 14px; padding: 12px 16px 14px; background: var(--panel); min-height: 96px; }
+  #ahora img { flex: none; width: 56px; height: 84px; border-radius: 10px; object-fit: cover; background: #3b3f55; }
+  #ahora .datos { min-width: 0; flex: 1; }
+  #ahora h2 { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
+  #ahora h2 span { margin-left: 8px; color: var(--amarillo); font-variant-numeric: tabular-nums; font-size: .9rem; }
+  #ahora .tit { margin: 2px 0 0; font-weight: 600; text-wrap: balance; }
+  #ahora .sin { margin: 4px 0 0; color: var(--suave); max-width: 70ch; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #ahora .sig { margin: 8px 0 0; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .3s; }
+  #ahora .sig.pronto { color: var(--amarillo); }
+  #ahora [hidden] { display: none; }
+
+  /* sin animacion al cargar: se activa con la clase "listo" */
+  .listo nav { transition: width .45s var(--curva); }
+  .listo .logo svg { transition: clip-path .45s var(--curva); }
+  .listo .texto, .listo #menu span { transition: opacity .25s, transform .45s var(--curva); transition-delay: calc(var(--i, 0) * 35ms); }
+  .listo .plegado .texto, .listo .plegado #menu span { transition-delay: 0s; }
+  .listo #menu svg { transition: transform .45s var(--curva); }
+
+  /* movil en vertical: video arriba, canales debajo */
+  @media (max-width: 700px) and (orientation: portrait) {
+    body { flex-direction: column; }
+    .tele { order: -1; flex: none; width: 100%; }
+    .pantalla { flex: none; aspect-ratio: 16 / 9; }
+    #ahora { padding: 10px 12px 12px; min-height: 0; }
+    #ahora img { width: 44px; height: 66px; }
+    nav, nav.plegado { flex: 1; min-height: 0; width: 100%; height: auto; }
+    .logo { height: 64px; padding: 14px 0 0 16px; }
+    .logo svg, .plegado .logo svg { clip-path: none; }
+    #canales button { padding: 10px 8px; }
+    .plegado .texto { opacity: 1; transform: none; }
+    #menu, .marca { display: none; }
+    #sonido { top: 8px; left: 8px; padding: 8px 14px; }
+    #luego { top: 8px; right: 8px; }
+  }
+  /* movil tumbado: solo iconos para dejar sitio al video */
+  @media (max-height: 500px) and (orientation: landscape) {
+    nav { width: var(--rail); }
+    nav .texto, #menu, .tabs, #series { display: none; }
+    nav #canales { display: block; }
+    #ahora { padding: 6px 12px; min-height: 0; }
+    #ahora img, #ahora .sin { display: none; }
+    #canales { scrollbar-width: none; }
+    nav .logo svg { clip-path: inset(0 125px 0 0); }
+    .logo { height: 56px; padding-top: 10px; }
+    .marca { width: 100px; right: 10px; bottom: 56px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 330 80">
+  <path d="M22 6 40 22 60 4" fill="none" stroke="#ffd23f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="4" y="20" width="72" height="54" rx="14" fill="#ffd23f"/>
+  <rect x="12" y="28" width="46" height="38" rx="9" fill="#14151c"/>
+  <path d="M28 37v20l18-10z" fill="#ff5d73"/>
+  <circle cx="67" cy="37" r="4" fill="#14151c"/><circle cx="67" cy="52" r="4" fill="#14151c"/>
+  <text x="88" y="60" font-family="'Arial Black', system-ui, sans-serif" font-weight="900" font-size="33" textLength="236" lengthAdjust="spacingAndGlyphs" fill="#fff" stroke="#14151c" stroke-width="4" paint-order="stroke">Argamasa <tspan fill="#ffd23f">TV</tspan></text>
+  </symbol>
+</svg>
+<nav aria-label="Canales">
+  <h1 class="logo" style="margin:0"><svg viewBox="0 0 330 80" role="img" aria-label="Argamasa TV"><use href="#logo"/></svg></h1>
+  <div class="tabs" role="group" aria-label="Vista">
+    <button id="t-canales" aria-pressed="true">Canales</button>
+    <button id="t-series" aria-pressed="false">Series</button>
+  </div>
+  <div id="canales"></div>
+  <div id="series"></div>
+  <button id="menu" aria-expanded="true" aria-label="Plegar o desplegar la lista">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 6l-6 6 6 6M19 6l-6 6 6 6"/></svg>
+    <span>Plegar lista</span>
+  </button>
+</nav>
+<main class="tele">
+  <div class="pantalla">
+    <video id="v" autoplay controls controlslist="nofullscreen" playsinline></video>
+    <div class="marca" aria-hidden="true"><svg viewBox="0 0 330 80"><use href="#logo"/></svg></div>
+    <button id="sonido" hidden>Activar sonido</button>
+    <div id="luego" aria-hidden="true"><img alt=""><div><small>A continuación</small><b></b><span></span></div></div>
+  </div>
+  <section id="ahora" aria-live="polite" hidden>
+    <img alt="">
+    <div class="datos">
+      <h2><span class="num"></span></h2>
+      <p class="tit"></p>
+      <p class="sin"></p>
+      <p class="sig"></p>
+    </div>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+<script>
+const v = document.getElementById("v"), sonido = document.getElementById("sonido"), lista = document.getElementById("canales");
+let hls, canales = [], actual = "", info = { series: {}, eps: {} }, guia = {};
+v.volume = 0.5;
+
+// La lista plegada deja solo los iconos, y se recuerda
+const menu = document.getElementById("menu"), nav = document.querySelector("nav");
+function plegar(si) { nav.classList.toggle("plegado", si); menu.setAttribute("aria-expanded", !si); menu.title = si ? "Desplegar lista" : "Plegar lista"; }
+plegar(localStorage.getItem("plegado") === "1");
+requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("listo")));
+menu.onclick = () => { const si = !nav.classList.contains("plegado"); plegar(si); localStorage.setItem("plegado", si ? "1" : "0"); };
+
+// Canales / Series (lo que tienes y lo que falta)
+const tabs = { canales: document.getElementById("t-canales"), series: document.getElementById("t-series") };
+for (const k in tabs) tabs[k].onclick = () => {
+  nav.classList.toggle("vista-series", k === "series");
+  for (const o in tabs) tabs[o].setAttribute("aria-pressed", o === k);
+};
+
+// Doble clic: pantalla completa del recuadro entero, para que el logo siga visible
+function completa(e) {
+  e.preventDefault();
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (v.parentElement.requestFullscreen) v.parentElement.requestFullscreen();
+}
+v.addEventListener("dblclick", completa);
+
+// Si el navegador no deja arrancar con sonido, arranca mudo y lo activa el primer clic o tecla
+function arrancar() {
+  v.play().catch(function (e) {
+    if (e.name !== "NotAllowedError") return;
+    v.muted = true; sonido.hidden = false; v.play().catch(function () {});
+  });
+}
+function activar() {
+  if (sonido.hidden) return;
+  v.muted = false; sonido.hidden = true; v.play().catch(function () {});
+}
+document.addEventListener("click", activar);
+document.addEventListener("keydown", activar);
+
+function play(id) {
+  const src = "/canal/" + id + ".m3u8";
+  if (window.Hls && Hls.isSupported()) {
+    if (hls) hls.destroy();
+    hls = new Hls({ liveSyncDurationCount: 3 }); hls.loadSource(src); hls.attachMedia(v);
+  } else v.src = src;
+  actual = id;
+  for (const b of lista.children) b.setAttribute("aria-pressed", b.dataset.id === id);
+  arrancar(); pintar(true);
+}
+
+// ---- Que suena ahora y que viene despues (guia.xml + info.json) ----
+const hora = s => Date.parse(s.replace(/(....)(..)(..)(..)(..)(..).*/, "$1-$2-$3T$4:$5:$6Z"));
+// shortcut: el reproductor va ~15 s por detras del servidor, fijo; afinar si el cambio de capitulo se ve desfasado
+const RETRASO = 15000, AVISO = 25;
+const nombreSerie = k => (info.series[k] && info.series[k].nombre) || (canales.find(c => c.id === k) || {}).nombre || k;
+
+function cargarGuia() {
+  return fetch("/guia.xml").then(r => r.text()).then(t => {
+    const g = {};
+    for (const p of new DOMParser().parseFromString(t, "text/xml").querySelectorAll("programme")) {
+      const num = p.querySelector('episode-num[system="canal-tv"]');
+      const key = num ? num.textContent : p.querySelector("title").textContent.trim().toLowerCase().replace(" ", "/");
+      (g[p.getAttribute("channel")] = g[p.getAttribute("channel")] || []).push({ ini: hora(p.getAttribute("start")), fin: hora(p.getAttribute("stop")), key });
+    }
+    guia = g;
+  }).catch(() => {});
+}
+function cargarInfo() {
+  return fetch("/info.json").then(r => r.json()).then(i => { info = { series: i.series || {}, eps: i.eps || {} }; }).catch(() => {});
+}
+
+// Capitulo en emision en un canal y el siguiente
+function cuando(id, t) {
+  const l = guia[id] || [];
+  const i = l.findIndex(p => t >= p.ini && t < p.fin);
+  return i < 0 ? {} : { ahora: l[i], sig: l[i + 1] };
+}
+function datos(key) {
+  const [serie, ep] = key.split("/"), e = info.eps[key] || {}, s = info.series[serie] || {};
+  return { serie: nombreSerie(serie), num: ep.toUpperCase(), titulo: e.t || "", sinopsis: e.s || "", poster: s.poster || "" };
+}
+function poner(img, src) { img.hidden = !src; if (src) img.src = src; }
+const set = (el, txt) => { if (el.textContent !== txt) el.textContent = txt; };
+const hhmm = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+const ahoraEl = document.getElementById("ahora"), luego = document.getElementById("luego");
+let marca = "";
+function pintar(forzar) {
+  const t = Date.now() - RETRASO;
+  // texto pequeno de cada canal
+  for (const b of lista.children) {
+    const c = cuando(b.dataset.id, t).ahora;
+    if (!c) continue;
+    const d = datos(c.key);
+    set(b.querySelector("small"), (b.dataset.id === c.key.split("/")[0] ? "" : d.serie + " · ") + (d.titulo || d.num));
+  }
+  const w = cuando(actual, t);
+  if (!w.ahora) { ahoraEl.hidden = true; return; }
+  const d = datos(w.ahora.key), clave = actual + w.ahora.key;
+  if (clave !== marca || forzar) {
+    marca = clave; ahoraEl.hidden = false;
+    const h2 = ahoraEl.querySelector("h2"); h2.textContent = d.serie; const n = document.createElement("span"); n.textContent = d.num; h2.append(n);
+    set(ahoraEl.querySelector(".tit"), d.titulo); ahoraEl.querySelector(".tit").hidden = !d.titulo;
+    set(ahoraEl.querySelector(".sin"), d.sinopsis); ahoraEl.querySelector(".sin").hidden = !d.sinopsis;
+    poner(ahoraEl.querySelector("img"), d.poster);
+  }
+  const sig = ahoraEl.querySelector(".sig"), resta = (w.ahora.fin - t) / 1000;
+  if (w.sig) {
+    const n = datos(w.sig.key);
+    set(sig, "Después (" + hhmm(w.sig.ini + RETRASO) + ") · " + n.serie + (n.titulo ? " · " + n.titulo : " " + n.num));
+    sig.classList.toggle("pronto", resta <= AVISO);
+    const ver = resta <= AVISO && resta > 0;
+    if (ver) { const b = luego.querySelector("b"), sp = luego.querySelector("span"); set(b, n.serie); set(sp, n.titulo || n.num); poner(luego.querySelector("img"), n.poster); }
+    luego.classList.toggle("ver", ver);
+  } else { sig.textContent = ""; luego.classList.remove("ver"); }
+}
+
+// ---- Series: lo que tienes y lo que falta ----
+function pintarSeries() {
+  const cont = document.getElementById("series");
+  cont.textContent = "";
+  const claves = Object.keys(info.series);
+  if (!claves.length) { const p = document.createElement("p"); p.id = "aviso"; p.textContent = "Sin datos de series todavía."; cont.append(p); return; }
+  for (const k of claves) {
+    const s = info.series[k], d = document.createElement("details"), r = document.createElement("summary"), img = new Image(), b = document.createElement("b"), sm = document.createElement("small"), bar = document.createElement("div"), fill = document.createElement("i");
+    d.className = "serie"; img.alt = ""; img.loading = "lazy"; img.onerror = () => img.remove(); if (s.poster) img.src = s.poster;
+    b.textContent = s.nombre;
+    const falta = (s.faltan || []).length;
+    sm.textContent = s.tengo + " de " + s.total + " · " + (falta ? "faltan " + falta : "completa");
+    bar.className = "barra"; fill.style.width = (s.total ? Math.floor(100 * s.tengo / s.total) : 0) + "%"; bar.append(fill);
+    r.append(img, b, sm, bar); d.append(r);
+    const por = {};
+    for (const e of s.faltan || []) (por[+e.id.slice(1, 3)] = por[+e.id.slice(1, 3)] || []).push(e);
+    for (const n of Object.keys(por)) {
+      const t = document.createElement("details"), rt = document.createElement("summary"), ul = document.createElement("ul"), nm = document.createElement("span"), c = document.createElement("small");
+      t.className = "temp"; nm.textContent = "Temporada " + n; c.textContent = "faltan " + por[n].length; rt.append(nm, c);
+      for (const e of por[n]) { const li = document.createElement("li"), cd = document.createElement("code"), tt = document.createElement("span"); cd.textContent = e.id.toUpperCase(); tt.textContent = e.t; li.append(cd, tt); ul.append(li); }
+      t.append(rt, ul); d.append(t);
+    }
+    if (!falta) { const p = document.createElement("p"); p.textContent = "Tienes todos los capítulos emitidos."; d.append(p); }
+    cont.append(d);
+  }
+}
+
+Promise.all([fetch("/canales.json").then(r => r.json()), cargarInfo()]).then(([l]) => {
+  canales = l;
+  for (const c of l) {
+    const b = document.createElement("button"), icono = document.createElement("span"), texto = document.createElement("span"), img = new Image();
+    b.dataset.id = c.id; b.title = c.nombre; icono.className = "icono"; texto.className = "texto";
+    img.alt = ""; img.onerror = () => img.remove(); img.src = "/media/_img/icono/" + c.id + ".png";
+    icono.append(img);
+    texto.append(document.createElement("b"), document.createElement("small"));
+    texto.firstChild.textContent = c.nombre;
+    b.append(icono, texto);
+    b.onclick = () => play(c.id);
+    b.style.setProperty("--i", lista.children.length);
+    lista.append(b);
+  }
+  pintarSeries();
+  cargarGuia().then(() => { if (l.length) play(l[0].id); pintar(true); });
+  setInterval(pintar, 1000);
+  setInterval(() => cargarGuia(), 600000);
+  setInterval(() => cargarInfo().then(pintarSeries), 600000);
+}).catch(() => { lista.innerHTML = '<p id="aviso">Sin conexión con la Pi. Recarga la página.</p>'; });
+</script>
+</html>

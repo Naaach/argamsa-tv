@@ -1,0 +1,17 @@
+TV/
+hls/
+Temp/
+*.avi
+*.mkv
+*.mp4
+*.ts
+scripts/tmdb.json
+scripts/tmdb-cache/
+scripts/faltan.json
+docs/faltan.html
+scripts/*.txt
+scripts/*.csv
+pi/info.json
+pi/canales.json
+pi/img/
+.impeccable/

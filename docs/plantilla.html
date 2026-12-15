@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canal TV - documentacion</title>
+<style>
+  body{font:16px/1.55 system-ui,sans-serif;max-width:820px;margin:0 auto;padding:16px;color:#1d1d1f;background:#fff}
+  h1{font-size:2.25rem;line-height:1.2}
+  h2{font-size:1.5rem;margin-top:2em;border-bottom:1px solid #ccc;padding-bottom:4px}
+  code,pre{font-family:Consolas,monospace;font-size:14px;background:#f2f2f4;border-radius:4px}
+  code{padding:1px 4px}
+  pre{padding:10px;overflow-x:auto}
+  pre code{padding:0}
+  table{border-collapse:collapse;width:100%}
+  td,th{border:1px solid #ccc;padding:5px 8px;text-align:left;vertical-align:top}
+  summary{cursor:pointer;font-weight:600;margin:8px 0}
+  @media (prefers-color-scheme:dark){body{background:#161618;color:#e8e8ea}code,pre{background:#26262a}h2,td,th{border-color:#444}a{color:#8ab4f8}}
+</style>
+</head>
+<body>
+<h1>Canal TV</h1>
+<p>El PC convierte las series y las envia a una Raspberry Pi. La Pi las emite como un canal de television continuo que se ve en el movil o en la tele. Generado: {{fecha}}.</p>
+<nav>
+<a href="#uso">Uso diario</a> · <a href="#como">Como funciona</a> · <a href="#pc">Montar el PC</a> · <a href="#pi">Montar la Pi</a> · <a href="#ver">Ver el canal</a> · <a href="#lg">App LG</a> · <a href="#problemas">Problemas</a> · <a href="#codigo">Codigo</a>
+</nav>
+
+<h2 id="uso">Uso diario</h2>
+<ol>
+<li>Copia los videos nuevos en <code>TV\NombreDeLaSerie\</code> (con las subcarpetas que quieras).</li>
+<li>Doble clic en <code>start.bat</code>.</li>
+<li><b>Ordenar ahora?</b> Con <code>s</code> renombra y mueve a <code>TV\Serie\Temporada 09\Serie - S09E01.avi</code>.</li>
+<li><b>Cuantos convierto y envio?</b> Un numero, <code>Enter</code> para todos o <code>0</code> para salir.</li>
+</ol>
+<p>Se puede cortar con <code>Ctrl+C</code> en cualquier momento; al volver a lanzarlo sigue donde iba.</p>
+
+<h2 id="como">Como funciona</h2>
+<pre><code>PC (Windows)                          Raspberry Pi
+TV\  videos originales                /srv/tv/media/serie/s01e01/  trozos HLS
+ | ffmpeg                             /srv/tv/data/  catalogo.json, canales.json
+hls\ conversion temporal  -- scp -->  nginx :80 -> server.js :3000  ->  tele / movil</code></pre>
+<table>
+<tr><th>Ruta en el PC</th><th>Que es</th></tr>
+<tr><td><code>start.bat</code></td><td>Lanzador.</td></tr>
+<tr><td><code>scripts\tv.ps1</code></td><td>Todo el trabajo.</td></tr>
+<tr><td><code>scripts\en-la-pi.txt</code></td><td>Capitulos que hay en la Pi (informativo).</td></tr>
+<tr><td><code>scripts\renombrados.csv</code></td><td>Nombre de antes y de despues de cada video movido.</td></tr>
+<tr><td><code>scripts\anteriores\</code></td><td>Scripts antiguos, sin uso.</td></tr>
+<tr><td><code>TV\</code></td><td>Videos originales. El script no los borra.</td></tr>
+<tr><td><code>hls\</code></td><td>Conversiones. Se borran al confirmarse en la Pi.</td></tr>
+<tr><td><code>pi\</code></td><td>Copia de la configuracion de la Pi.</td></tr>
+<tr><td><code>docs\</code></td><td>Esta documentacion y su generador.</td></tr>
+</table>
+<p><b>Reglas del script</b></p>
+<ul>
+<li>Dos ventanas en paralelo: la principal convierte (2 capitulos a la vez, <code>-Paralelo</code>) y la segunda (se abre sola) sube. La cola son las carpetas terminadas de <code>hls\</code>: si cierras algo, se sigue en la siguiente ejecucion.</li>
+<li>Si respondes <code>Enter</code> (todos), revisa <code>TV\</code> cada 10 minutos (<code>-Cada</code>, 0 = no). Ignora los videos que aun se estan escribiendo. En estas revisiones no renombra ni mueve: eso se pregunta al arrancar.</li>
+<li>La Pi manda: un capitulo esta enviado si tiene todos sus trozos alli y figura en el catalogo.</li>
+<li>Temporada y capitulo salen del nombre del archivo: <code>S10E13</code>, <code>9x03</code>, <code>Cap.901</code>, <code>S1014</code>, <code>402_titulo</code>, <code>Futu804 [web]</code>, <code>PFami1315 [web]</code>. Si el archivo no esta ya ordenado y su carpeta lleva <code>[Cap.802]</code>, manda el numero de la carpeta (a veces el archivo trae mal el numero).</li>
+<li>Los videos que no encajan (sin numero o repetidos) se apuntan solos en <code>TV\manual.csv</code> con la columna <code>Id</code> vacia. Escribe ahi el capitulo correcto (<code>S08E02</code>, <code>8x02</code>...) y en la siguiente pasada se ordena con ese numero. Id vacio = no se hace nada.</li>
+<li>Lo que falta de cada serie: <code>scripts/faltan.ps1</code> cruza <code>TV\</code> con TMDB y genera <code>docs/faltan.html</code> (checks por temporada y lista de capitulos que faltan) y <code>scripts/faltan.json</code>. Necesita <code>scripts/tmdb.json</code> (<code>api_key</code>, no se sube a ningun sitio) y <code>scripts/series.json</code> (carpeta de <code>TV\</code> -> id de TMDB; para una serie nueva, anade su linea). La app lo muestra en la vista <b>Mis series</b> (boton Actualizar, y Ver lo que falta abre el HTML). Las respuestas se guardan 24 h en <code>scripts/tmdb-cache/</code>.</li>
+<li>Los repetidos y los nombres sin numero no se envian; salen como aviso.</li>
+<li>El nombre de la carpeta de la serie es su identificador en el canal (<code>TheSimpsons</code> pasa a <code>thesimpsons</code>). No lo cambies despues de enviar.</li>
+<li>Video: H.264, maximo 1080p sin agrandar, maximo 6 Mbit/s, se codifica con la grafica NVIDIA (NVENC, calidad <code>-cq 21</code>) si funciona; si no, con el procesador y ajuste de dibujos animados (<code>-tune animation</code>; quitalo para imagen real). Audio AAC estereo con volumen igualado. Trozos de 6 s.</li>
+</ul>
+
+<h2 id="pc">Montar el PC</h2>
+<ol>
+<li>Instala ffmpeg: <code>winget install Gyan.FFmpeg</code>. <code>ssh</code> y <code>scp</code> ya vienen con Windows.</li>
+<li>Crea la clave: <code>ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\clave-pi"</code> (Enter dos veces).</li>
+<li>Copia <code>start.bat</code> y <code>scripts\tv.ps1</code> a una carpeta, y crea al lado <code>TV\</code>.</li>
+<li>Si la Pi tiene otra IP o usuario, cambia <code>$Remote</code> al principio de <code>tv.ps1</code>.</li>
+<li>La primera vez pide la contrasena de la Pi para instalar la clave.</li>
+</ol>
+<p>Comprobar el script sin tocar nada: <code>powershell -ExecutionPolicy Bypass -File scripts\tv.ps1 -Test</code>. Solo listar: <code>-Max 0</code>.</p>
+
+<p><b>La aplicacion.</b> <code>start.bat</code> abre una ventana (<code>scripts\app.ps1</code>) con dos paneles, conversion y subida: elige potencia y pulsa <b>Empezar</b>. Convierte todo, ordena lo nuevo y vigila la carpeta hasta que la cierres. <b>Parar</b> corta los dos; lo que este a medias se repite. Para el modo consola: <code>powershell -ExecutionPolicy Bypass -File scripts\tv.ps1</code>.</p>
+
+<p><b>Videos nuevos.</b> Con <code>Enter</code> (todos) se puede ir anadiendo a <code>TV\</code> sin cerrar nada: al acabar cada capitulo vuelve a mirar la carpeta, ordena lo nuevo (si lleva 2 minutos sin cambiar) y recalcula la cola. Cuando no queda nada, mira cada 10 minutos.</p>
+
+<p><b>Capitulos aplastados.</b> En la aplicacion, con la conversion parada, pulsa <b>Revisar formato</b>: ensena cada temporada 4:3 o 5:4 tal cual, en 4:3 y en 16:9, y tu decides (teclas <code>1</code>, <code>2</code> y <code>3</code>; los de 4:3 quedan en <code>scripts\cuatrotercios.txt</code>). Lo que des por bueno se apunta en <code>scripts\formato-ok.txt</code> y no vuelve a salir. A mano: si un video 16:9 viene marcado como 4:3, pon su id (<code>serie/sXXeYY</code>) en <code>scripts\panoramicos.txt</code>. Si ya esta en la Pi, ponlo tambien en <code>scripts\rehacer.txt</code>: se convierte el primero, reemplaza al anterior y se borra solo de esa lista. Mientras, la ventana lo marca como <b>(reemplazo)</b>.</p>
+
+<p><b>Potencia.</b> Al empezar pregunta: <code>1</code> = baja (un capitulo a la vez, 1 de cada 4 nucleos y prioridad minima; tarda bastante mas), <code>Enter</code> = alta. Para cambiarla, cierra la ventana y vuelve a abrir <code>start.bat</code>: sigue por donde iba. Sin preguntar: <code>-Potencia baja</code>.</p>
+
+<h2 id="pi">Montar la Pi desde cero</h2>
+<p>Probado sobre Raspberry Pi 3 B con Debian 13 y Node 20. Usuario <code>TU_USUARIO</code>, IP <code>IP_DE_LA_PI</code> (reservala en el router para que no cambie). Activa SSH.</p>
+<pre><code>sudo apt update &amp;&amp; sudo apt install -y nginx nodejs
+sudo mkdir -p /srv/tv/app /srv/tv/data /srv/tv/media
+sudo chown -R $USER /srv/tv</code></pre>
+<p>Desde el PC, en la carpeta del proyecto:</p>
+<pre><code>scp pi/server.js pi/index.html TU_USUARIO@IP_DE_LA_PI:/srv/tv/app/
+scp -r pi/img TU_USUARIO@IP_DE_LA_PI:/srv/tv/media/_img
+scp pi/canales.json TU_USUARIO@IP_DE_LA_PI:/srv/tv/data/
+scp pi/nginx-tv.conf pi/canal-tv.service TU_USUARIO@IP_DE_LA_PI:/tmp/</code></pre>
+<p>En la Pi (si tu usuario no es <code>TU_USUARIO</code>, cambia <code>User=</code> antes):</p>
+<pre><code>sudo cp /tmp/nginx-tv.conf /etc/nginx/sites-available/tv
+sudo ln -s /etc/nginx/sites-available/tv /etc/nginx/sites-enabled/tv
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo cp /tmp/canal-tv.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now canal-tv
+sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></pre>
+<p>El canal responde en cuanto hay un capitulo enviado.</p>
+<p><b>Orden.</b> Las series se alternan segun <code>canales.json</code>; dentro de cada serie los capitulos salen mezclados con un orden fijo y no se repiten hasta que han salido todos, salvo en los canales con <code>"orden": true</code>, que van por temporada y capitulo. La guia muestra 7 dias (horas en UTC). Al anadir capitulos, el que se esta emitiendo sigue en el mismo minuto; cambia lo que viene despues, asi que refresca la guia en la app (<code>estado.json</code> guarda el desfase; prueba: <code>node pi/test.js</code>).</p>
+<p><b>Canales.</b> <code>canales.json</code> define que series salen y cuantos capitulos seguidos de cada una (<code>episodios</code>). Hay un canal principal (<code>Mortero en Proceso</code>, todas las series) y uno en orden por cada serie. El script anade las series nuevas al principal, les crea su canal (cambia <code>nombre</code> si quieres) y guarda <code>canales.json.bak</code>. No hace falta reiniciar: el servidor relee los dos JSON cuando cambian.</p>
+
+<h2 id="ver">Ver el canal</h2>
+<table>
+<tr><th>Donde</th><th>Direccion</th></tr>
+<tr><td>Navegador</td><td><code>http://IP_DE_LA_PI/</code> (carga hls.js de internet; arranca al 50% de volumen, o mudo hasta el primer clic si el navegador bloquea el sonido). El logo (marca de agua abajo a la derecha) es un SVG dentro de <code>pi\index.html</code>; para pantalla completa usa el boton de arriba o doble clic. La lista de canales va a la izquierda y se pliega a solo iconos; los iconos son <code>pi\img\icono\&lt;id&gt;.png</code> (se copian a <code>/srv/tv/media/_img/icono/</code>). Las portadas (logo en las apps de tele) son <code>pi\img\&lt;id del canal&gt;.jpg</code></td></tr>
+<tr><td>App IPTV</td><td><code>http://IP_DE_LA_PI/playlist.m3u</code></td></tr>
+<tr><td>Guia</td><td><code>http://IP_DE_LA_PI/guia.xml</code></td></tr>
+</table>
+<p>Smart IPTV (web <code>siptv.app</code>): instala la app en la tele, apunta la MAC que muestra y sube la direccion de la lista en <code>siptv.app/mylist</code>. Es de pago tras la prueba.</p>
+
+<h2 id="lg">App propia para LG (opcional, sin probar)</h2>
+<ol>
+<li>Crea cuenta en <code>webostv.developer.lge.com</code>. En la tele instala <b>Developer Mode</b>, activa <b>Dev Mode</b> y <b>Key Server</b>.</li>
+<li>En el PC (con Node.js): <code>npm install -g @webos-tools/cli</code> y <code>ares-generate -t basic canaltv</code>.</li>
+<li>Sustituye <code>canaltv\index.html</code> por el de abajo.</li>
+</ol>
+<pre><code>&lt;!doctype html&gt;
+&lt;meta charset="utf-8"&gt;
+&lt;body style="margin:0;background:#000"&gt;
+&lt;video id="v" autoplay style="width:100vw;height:100vh"&gt;&lt;/video&gt;
+&lt;script&gt;
+const PI = "http://IP_DE_LA_PI";
+const v = document.getElementById("v");
+let canales = [], n = 0;
+function play() { v.src = PI + "/canal/" + canales[n].id + ".m3u8"; v.play(); }
+fetch(PI + "/canales.json").then(r =&gt; r.json()).then(l =&gt; { canales = l; play(); });
+document.addEventListener("keydown", e =&gt; {
+  const d = [33, 38].includes(e.keyCode) ? 1 : [34, 40].includes(e.keyCode) ? -1 : 0;
+  if (d &amp;&amp; canales.length) { n = (n + d + canales.length) % canales.length; play(); }
+});
+&lt;/script&gt;</code></pre>
+<pre><code>ares-setup-device                  # add: nombre tv, IP de la tele, puerto 9922, usuario prisoner
+ares-novacom --device tv --getkey
+ares-package canaltv
+ares-install --device tv (Get-Item *.ipk).Name
+ares-launch --device tv (Get-Content canaltv\appinfo.json | ConvertFrom-Json).id</code></pre>
+<p>El modo desarrollador caduca y entonces la tele borra la app. Se puede renovar desde la Pi con <code>crontab -e</code> (metodo de la comunidad, no oficial):</p>
+<pre><code># codigo: ares-shell --device tv -r "cat /var/luna/preferences/devmode_enabled"
+0 5 * * * curl -s "https://developer.lge.com/secure/ResetDevModeSession.dev?sessionToken=TU_CODIGO"</code></pre>
+
+<h2 id="problemas">Problemas</h2>
+<table>
+<tr><th>Sintoma</th><th>Que hacer</th></tr>
+<tr><td>La consola se queda parada</td><td>Si has hecho clic dentro, pulsa <code>Enter</code>. Si no, <code>Ctrl+C</code> y vuelve a lanzar.</td></tr>
+<tr><td><code>Header missing</code></td><td>Trozo de audio danado en el original. Si el capitulo queda cortado, no se envia.</td></tr>
+<tr><td>FALLO al convertir</td><td>Video incompleto o corrupto: revisa el archivo original.</td></tr>
+<tr><td>Ya hay otra ventana convirtiendo</td><td>Cierra la otra ventana.</td></tr>
+<tr><td>Una serie no sale en el canal</td><td>Mira que este en <code>canales.json</code> y tenga capitulos en <code>en-la-pi.txt</code>.</td></tr>
+<tr><td>El canal no carga</td><td>En la Pi: <code>systemctl status canal-tv nginx</code> y <code>journalctl -u canal-tv -n 30</code>.</td></tr>
+<tr><td>La guia no coincide con lo que se ve</td><td>La app guarda una guia antigua: refrescala.</td></tr>
+<tr><td>La Pi va a tirones</td><td><code>vcgencmd get_throttled</code> distinto de <code>0x0</code> indica falta de corriente o calor.</td></tr>
+</table>
+
+<h2 id="codigo">Codigo completo</h2>
+<p>Con esto se puede reconstruir todo sin ningun otro archivo (salvo los videos).</p>
+<details><summary>start.bat</summary><pre><code>{{archivo:start.bat}}</code></pre></details>
+<details><summary>scripts\tv.ps1</summary><pre><code>{{archivo:scripts\tv.ps1}}</code></pre></details>
+<details><summary>pi\server.js</summary><pre><code>{{archivo:pi\server.js}}</code></pre></details>
+<details><summary>scripts\app.ps1</summary><pre><code>{{archivo:scripts\app.ps1}}</code></pre></details>
+<details><summary>scripts\formato.ps1</summary><pre><code>{{archivo:scripts\formato.ps1}}</code></pre></details>
+<details><summary>pi\index.html</summary><pre><code>{{archivo:pi\index.html}}</code></pre></details>
+<details><summary>pi\canales.json</summary><pre><code>{{archivo:pi\canales.json}}</code></pre></details>
+<details><summary>pi\nginx-tv.conf</summary><pre><code>{{archivo:pi\nginx-tv.conf}}</code></pre></details>
+<details><summary>pi\canal-tv.service</summary><pre><code>{{archivo:pi\canal-tv.service}}</code></pre></details>
+</body>
+</html>
